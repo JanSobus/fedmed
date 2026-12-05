@@ -1,0 +1,51 @@
+"""End-to-end: a tiny Federation on synthetic data writes a valid results file.
+
+Starts Flower's simulation engine (Ray), so it takes ~30 s. Marked `slow`; CI runs
+`pytest -m "not slow"`.
+"""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from fedmed import results
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.slow
+def test_tiny_federation_writes_a_results_file(tmp_path: Path) -> None:
+    flwr = shutil.which("flwr")
+    assert flwr is not None, "flwr CLI not found; run the tests with `uv run`"
+    run_config = f'dataset="synthetic" num-hospitals=2 num-rounds=2 runs-dir="{tmp_path.as_posix()}"'
+    env = os.environ | {"PYTHONUTF8": "1", "FLWR_DISABLE_RUNTIME_DEPENDENCY_INSTALLATION": "1"}
+    completed = subprocess.run(
+        [
+            flwr,
+            "run",
+            ".",
+            "--stream",
+            "--run-config",
+            run_config,
+            "--federation-config",
+            "num-supernodes=2 client-resources-num-cpus=2",
+        ],
+        cwd=PROJECT_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    output = completed.stdout[-3000:] + completed.stderr[-3000:]
+    assert completed.returncode == 0, output
+
+    files = list(tmp_path.glob("*.json"))
+    assert len(files) == 1, output
+    run = results.read(files[0])
+    assert run.config["dataset"] == "synthetic"
+    assert [r.round for r in run.rounds] == [0, 1, 2]
+    assert run.rounds[-1].global_accuracy > run.rounds[0].global_accuracy

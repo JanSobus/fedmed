@@ -1,0 +1,84 @@
+[project]
+name = "fedmed"
+version = "0.1.0"
+description = "Federated learning across hospitals on BloodMNIST: utility, patient-level differential privacy, communication volume and energy."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12"
+dependencies = [
+    "codecarbon>=3.3.3",
+    "flwr[simulation]>=1.45",
+    "matplotlib>=3.11.2",
+    "medmnist>=3.0.2",
+    "opacus>=1.6.0",
+    "torch>=2.15.0",
+]
+
+[project.scripts]
+fedmed = "fedmed:main"
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.40.2",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.flwr.app]
+publisher = "jansobus"
+fab-format-version = 1
+flwr-version-target = "1.45.0"
+
+[tool.flwr.app.components]
+serverapp = "fedmed.federation.server_app:app"
+clientapp = "fedmed.federation.client_app:app"
+
+[tool.flwr.app.config]
+dataset = "bloodmnist"        # "bloodmnist" or "synthetic" (tests)
+split = "iid"
+strategy = "fedavg"
+seed = 0
+num-rounds = 20
+num-hospitals = 4
+local-epochs = 1
+batch-size = 64
+learning-rate = 0.05
+momentum = 0.9
+threads-per-hospital = 4
+runs-dir = "runs"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PL", "PT"]
+ignore = ["PLR0913", "PLR2004"]
+
+[tool.basedpyright]
+include = ["src", "tests"]
+pythonVersion = "3.12"
+typeCheckingMode = "recommended"
+# PyTorch, Flower and Opacus are only partially typed: their tensors and records
+# surface as Any, so these two rules would flag nearly every line of ML code.
+reportAny = false
+reportUnusedCallResult = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: starts Flower's simulation engine (deselect with -m 'not slow')"]
+
+# CPU-only PyTorch wheels everywhere: the Linux wheels on PyPI bundle CUDA (several GB),
+# which CI doesn't need. On Windows the PyPI wheels are already CPU-only.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+torchvision = [{ index = "pytorch-cpu" }]

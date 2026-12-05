@@ -1,0 +1,56 @@
+"""The Server: coordinates the Rounds, evaluates the shared model and writes the results file."""
+
+from pathlib import Path
+
+import torch
+from flwr.app import ArrayRecord, Context, MetricRecord
+from flwr.serverapp import Grid, ServerApp
+from flwr.serverapp.strategy import FedAvg
+
+from fedmed import results
+from fedmed.data import load
+from fedmed.federation.settings import RunSettings
+from fedmed.model import Net
+from fedmed.training import evaluate
+
+app = ServerApp()
+
+
+@app.main()
+def main(grid: Grid, context: Context) -> None:
+    settings = RunSettings.from_context(context)
+    torch.manual_seed(settings.seed)  # pyright: ignore[reportUnknownMemberType]
+
+    # Loading the test set here also downloads the dataset once, before any
+    # Hospital starts, so parallel Hospitals never race to download it.
+    test_loader = load(settings.dataset, "test").loader(512, shuffle=False)
+    load(settings.dataset, "train")
+
+    config = {"kind": "federation", **{k: v for k, v in context.run_config.items() if k != "runs-dir"}}
+    run = results.RunResult(config=config)
+
+    def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
+        model = Net()
+        model.load_state_dict(arrays.to_torch_state_dict())
+        ev = evaluate(model, test_loader)
+        run.rounds.append(
+            results.RoundRecord(round=server_round, global_accuracy=ev.accuracy, global_loss=ev.loss)
+        )
+        return MetricRecord({"accuracy": ev.accuracy, "loss": ev.loss})
+
+    strategy = FedAvg(
+        fraction_train=1.0,
+        fraction_evaluate=0.0,
+        min_train_nodes=settings.num_hospitals,
+        min_available_nodes=settings.num_hospitals,
+    )
+    strategy.start(
+        grid=grid,
+        initial_arrays=ArrayRecord(Net().state_dict()),
+        num_rounds=settings.num_rounds,
+        evaluate_fn=global_evaluate,
+    )
+
+    path = Path(settings.runs_dir).expanduser().resolve() / f"{results.run_name(config)}.json"
+    results.write(run, path)
+    print(f"Results written to {path}")
