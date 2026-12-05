@@ -63,6 +63,8 @@ def run_name(config: dict[str, ConfigValue]) -> str:
     parts = [f"{config[k]}" for k in ("kind", "dataset", "split", "strategy") if k in config]
     if "epsilon" in config:
         parts.append(f"eps{config['epsilon']:g}")
+    if "hospital" in config:
+        parts.append(f"h{config['hospital']}")
     if "seed" in config:
         parts.append(f"seed{config['seed']}")
     return "-".join(parts)

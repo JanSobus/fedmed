@@ -6,6 +6,8 @@ than failing deep inside a Hospital.
 """
 
 import math
+import tomllib
+from pathlib import Path
 from typing import ClassVar, Literal
 
 from flwr.app import Context
@@ -48,3 +50,10 @@ class RunSettings(BaseModel):
     @classmethod
     def from_context(cls, context: Context) -> "RunSettings":
         return cls.model_validate(dict(context.run_config))
+
+    @classmethod
+    def from_pyproject(cls, path: Path, **overrides: object) -> "RunSettings":
+        """The defaults in `[tool.flwr.app.config]`, so code outside Flower shares one source of truth."""
+        with path.open("rb") as f:
+            config = dict(tomllib.load(f)["tool"]["flwr"]["app"]["config"])
+        return cls.model_validate(config | {k.replace("_", "-"): v for k, v in overrides.items()})

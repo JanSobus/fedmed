@@ -207,20 +207,26 @@ def plot_privacy_accuracy(runs: list[RunResult], out: Path) -> Path | None:
             color=TEXT_SECONDARY,
             fontsize=8,
         )
+    # Centralized (upper bound) is labelled above its line at the left; Local-only (lower
+    # bound) below its line at the right, where the curve has already risen away from it.
+    label_at = {"centralized": (ticks[0], 3, "left", "bottom"), "local-only": (ticks[-1], -3, "right", "top")}
     for kind, acc in _baselines(runs, "non-iid").items():
         ax.axhline(acc, color=TEXT_SECONDARY, linewidth=1, linestyle="--")
+        x, dy, ha, va = label_at[kind]
         ax.annotate(
-            f"{kind} baseline",
-            (ticks[0], acc),
-            xytext=(0, 3),
+            f"{kind} baseline ({acc:.2f})",
+            (x, acc),
+            xytext=(0, dy),
             textcoords="offset points",
+            ha=ha,
+            va=va,
             color=TEXT_SECONDARY,
             fontsize=8,
         )
     ax.set_xticks(ticks, labels)
     ax.set_xlabel("Privacy budget ε per Hospital (δ = 1e-5)")
     ax.set_ylabel("Global accuracy after the final Round")
-    ax.set_ylim(0, 1)
+    ax.set_ylim(0.4, 1.0)
     seeds = max(len(v) for v in by_epsilon.values())
     ax.set_title(
         f"Privacy vs accuracy: Non-IID FedAvg, Patient-level DP ({seeds} seed(s), mean ± std)", loc="left"
