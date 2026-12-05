@@ -20,6 +20,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from fedmed.data import DatasetName, load, split_hospitals
+from fedmed.energy import COUNTRIES, carbon_intensity
 from fedmed.results import RunResult, cumulative_mb, mb_to_reach, read_all
 
 CATEGORICAL = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
@@ -442,6 +443,152 @@ def plot_communication(runs: list[RunResult], out: Path) -> Path | None:
     return path
 
 
+def _federation(run: RunResult, strategy: str, precision: str, epsilon: float) -> bool:
+    c = run.config
+    return (
+        c.get("kind") == "federation"
+        and c.get("split") == "non-iid"
+        and c.get("strategy") == strategy
+        and c.get("precision", "float32") == precision
+        and float(c.get("epsilon", math.inf)) == epsilon
+    )
+
+
+def energy_by_configuration(runs: list[RunResult]) -> list[tuple[str, float, float]]:
+    """(label, CPU kWh, RAM kWh) per configuration on the Non-IID split, mean over seeds.
+
+    Local-only adds up its four Hospitals' runs, so every row is the energy of training
+    the whole Federation's data once. Configurations without energy data are skipped.
+    """
+    measured = [r for r in runs if r.energy is not None]
+
+    def mean(chosen: list[RunResult]) -> tuple[float, float] | None:
+        energies = [r.energy for r in chosen if r.energy is not None]
+        if not energies:
+            return None
+        return float(np.mean([e.cpu_kwh for e in energies])), float(np.mean([e.ram_kwh for e in energies]))
+
+    rows: list[tuple[str, float, float]] = []
+    centralized = mean(
+        [r for r in measured if r.config.get("kind") == "centralized" and r.config.get("split") == "non-iid"]
+    )
+    if centralized:
+        rows.append(("Centralized", *centralized))
+    local = [
+        r for r in measured if r.config.get("kind") == "local-only" and r.config.get("split") == "non-iid"
+    ]
+    by_seed: dict[int, list[RunResult]] = defaultdict(list)
+    for r in local:
+        by_seed[int(r.config.get("seed", 0))].append(r)
+    complete = [rs for rs in by_seed.values() if len(rs) == len({r.config.get("hospital") for r in local})]
+    if complete:
+        totals = [
+            (sum(r.energy.cpu_kwh for r in rs if r.energy), sum(r.energy.ram_kwh for r in rs if r.energy))
+            for rs in complete
+        ]
+        rows.append(
+            (
+                "Local-only (4 Hospitals)",
+                float(np.mean([t[0] for t in totals])),
+                float(np.mean([t[1] for t in totals])),
+            )
+        )
+    federation = [
+        ("FedAvg", "fedavg", "float32", math.inf),
+        ("FedProx", "fedprox", "float32", math.inf),
+        ("FedAvg, float16 updates", "fedavg", "float16", math.inf),
+    ] + [(f"FedAvg, DP ε = {e:g}", "fedavg", "float32", e) for e in (8.0, 4.0, 2.0, 1.0)]
+    for label, strategy, precision, epsilon in federation:
+        found = mean([r for r in measured if _federation(r, strategy, precision, epsilon)])
+        if found:
+            rows.append((label, *found))
+    return rows
+
+
+def plot_energy(runs: list[RunResult], out: Path) -> Path | None:
+    """Energy per configuration (Non-IID): measured CPU energy plus estimated RAM energy."""
+    rows = energy_by_configuration(runs)
+    if not rows:
+        return None
+    _style()
+    fig, ax = plt.subplots(figsize=(7.5, 0.42 * len(rows) + 1.3))
+    y = np.arange(len(rows))[::-1]
+    cpu = np.array([r[1] for r in rows]) * 1000
+    ram = np.array([r[2] for r in rows]) * 1000
+    ax.barh(
+        y,
+        cpu,
+        height=0.6,
+        color=CATEGORICAL[0],
+        edgecolor="white",
+        linewidth=2,
+        label="CPU (measured, Windows energy meter)",
+    )
+    ax.barh(
+        y,
+        ram,
+        left=cpu,
+        height=0.6,
+        color="#c9c9c9",
+        edgecolor="white",
+        linewidth=2,
+        label="RAM (estimated by CodeCarbon)",
+    )
+    for yi, c, r in zip(y, cpu, ram, strict=True):
+        ax.annotate(
+            f"{c + r:.2f} Wh",
+            (c + r, yi),
+            xytext=(4, 0),
+            textcoords="offset points",
+            va="center",
+            color=TEXT_SECONDARY,
+            fontsize=8,
+        )
+    ax.set_yticks(y, [r[0] for r in rows])
+    ax.set_xlabel("Energy per run (Wh), Non-IID split, 20 Rounds or epochs")
+    ax.set_xlim(0, float((cpu + ram).max()) * 1.15)
+    ax.grid(axis="x", color=GRID)
+    ax.grid(axis="y", visible=False)
+    ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, fontsize=8, borderaxespad=0.3)
+    fig.suptitle(
+        "Energy per run: DP-SGD costs more compute, float16 updates cost none", x=0.02, ha="left", fontsize=11
+    )
+    fig.tight_layout()
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "energy.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def write_energy_table(runs: list[RunResult], out: Path) -> Path | None:
+    """Markdown table for the README: Wh per configuration and the CO2 it would emit on each grid."""
+    rows = energy_by_configuration(runs)
+    if not rows:
+        return None
+    intensity = carbon_intensity()
+    header = (
+        "| Configuration | Energy (Wh) | "
+        + " | ".join(f"g CO2-eq, {name}" for name in COUNTRIES.values())
+        + " |"
+    )
+    lines = [header, "|" + "---|" * (2 + len(COUNTRIES))]
+    for label, cpu_kwh, ram_kwh in rows:
+        kwh = cpu_kwh + ram_kwh
+        cells = " | ".join(f"{kwh * intensity[code]:.2f}" for code in COUNTRIES)
+        lines.append(f"| {label} | {kwh * 1000:.2f} | {cells} |")
+    lines.append("")
+    lines.append(
+        "Grid intensities (g CO2-eq/kWh, CodeCarbon's country table): "
+        + ", ".join(f"{name} {intensity[code]:.0f}" for code, name in COUNTRIES.items())
+        + "."
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "energy-co2.md"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
 def plot_all(runs_dir: Path, out: Path) -> list[Path]:
     """Regenerate every figure: the split from the data, the rest from the results files."""
     runs = read_all(runs_dir) if runs_dir.exists() else []
@@ -451,6 +598,8 @@ def plot_all(runs_dir: Path, out: Path) -> list[Path]:
         plot_class_accuracy(runs, out),
         plot_communication(runs, out),
         plot_privacy_accuracy(runs, out),
+        plot_energy(runs, out),
+        write_energy_table(runs, out),
     )
     paths += [p for p in optional if p is not None]
     return paths

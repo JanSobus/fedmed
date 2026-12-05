@@ -71,3 +71,7 @@ def test_tiny_federation_writes_a_results_file(tmp_path: Path) -> None:
         for hospital in ("0", "1"):
             assert model_bytes < record.uplink_bytes[hospital] < 1.02 * model_bytes
             assert model_bytes < record.downlink_bytes[hospital] < 1.02 * model_bytes
+
+    # Energy covers the whole training run.
+    assert run.energy is not None
+    assert run.energy.total_kwh > 0

@@ -16,6 +16,7 @@ import torch
 
 from fedmed import results
 from fedmed.data import HospitalData, ImageSet, hospital_data, load
+from fedmed.energy import measure
 from fedmed.federation.settings import RunSettings
 from fedmed.model import Net
 from fedmed.training import evaluate, sgd, train_epoch
@@ -70,11 +71,13 @@ def _train(
             )
         )
 
-    record(0)
-    for epoch in range(1, settings.num_rounds * settings.local_epochs + 1):
-        loader = train_images.loader(settings.batch_size, shuffle=True, seed=settings.seed + epoch)
-        train_epoch(model, loader, optimizer)
-        record(epoch)
+    with measure() as measured:
+        record(0)
+        for epoch in range(1, settings.num_rounds * settings.local_epochs + 1):
+            loader = train_images.loader(settings.batch_size, shuffle=True, seed=settings.seed + epoch)
+            train_epoch(model, loader, optimizer)
+            record(epoch)
+    run.energy = measured.energy
     return run
 
 

@@ -10,6 +10,7 @@ from flwr.serverapp import Grid, ServerApp
 
 from fedmed import results
 from fedmed.data import load
+from fedmed.energy import measure
 from fedmed.federation.communication import MeasuredFedAvg, MeasuredFedProx
 from fedmed.federation.settings import RunSettings
 from fedmed.model import Net
@@ -111,12 +112,14 @@ def main(grid: Grid, context: Context) -> None:
         if settings.strategy == "fedprox"
         else MeasuredFedAvg(**common)
     )
-    strategy.start(
-        grid=grid,
-        initial_arrays=ArrayRecord(Net().state_dict()),
-        num_rounds=settings.num_rounds,
-        evaluate_fn=global_evaluate,
-    )
+    with measure() as measured:
+        strategy.start(
+            grid=grid,
+            initial_arrays=ArrayRecord(Net().state_dict()),
+            num_rounds=settings.num_rounds,
+            evaluate_fn=global_evaluate,
+        )
+    run.energy = measured.energy
 
     path = Path(settings.runs_dir).expanduser().resolve() / f"{results.run_name(config)}.json"
     results.write(run, path)

@@ -16,7 +16,9 @@ def _run() -> results.RunResult:
                 round=1, global_accuracy=0.7, global_loss=0.8, hospital_accuracy={"0": 0.6, "1": 0.8}
             ),
         ],
-        energy_kwh=0.0123,
+        energy=results.Energy(
+            cpu_kwh=0.01, ram_kwh=0.0023, duration_s=60.0, cpu_method="CPU(Windows Emi)", ram_method="RAM()"
+        ),
     )
 
 

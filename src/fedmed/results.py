@@ -29,6 +29,23 @@ class RoundRecord(BaseModel):
     """Privacy budget each Hospital has spent so far (Patient-level DP runs only)."""
 
 
+class Energy(BaseModel):
+    """Energy the machine used during a run, as CodeCarbon reported it."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    cpu_kwh: NonNegativeFloat
+    ram_kwh: NonNegativeFloat
+    duration_s: NonNegativeFloat
+    cpu_method: str
+    """How CPU power was obtained, e.g. "CPU(Windows Emi)" (measured) or a TDP-based estimate."""
+    ram_method: str
+
+    @property
+    def total_kwh(self) -> float:
+        return self.cpu_kwh + self.ram_kwh
+
+
 class RunResult(BaseModel):
     """Everything one run produced: how it was configured and what it measured."""
 
@@ -40,7 +57,8 @@ class RunResult(BaseModel):
     rounds: list[RoundRecord] = Field(default_factory=list)
     hospital_noise_multiplier: dict[str, NonNegativeFloat] = Field(default_factory=dict)
     """DP-SGD noise multiplier each Hospital calibrated for its Privacy budget."""
-    energy_kwh: NonNegativeFloat | None = None
+    energy: Energy | None = None
+    """Energy used from the start of training to the end of the last Round."""
 
     @model_validator(mode="after")
     def _rounds_are_in_order(self) -> Self:
