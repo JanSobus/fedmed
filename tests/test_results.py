@@ -58,6 +58,23 @@ def test_rounds_out_of_order_are_rejected_on_write(tmp_path: Path) -> None:
         results.write(run, tmp_path / "run.json")
 
 
+def test_infinite_epsilon_survives_the_json_round_trip(tmp_path: Path) -> None:
+    run = results.RunResult(config={"epsilon": float("inf")})
+    path = tmp_path / "run.json"
+    results.write(run, path)
+    assert results.read(path).config["epsilon"] == float("inf")
+
+
 def test_run_name_uses_the_settings_that_vary() -> None:
-    name = results.run_name({"kind": "federation", "dataset": "bloodmnist", "split": "iid", "seed": 2})
-    assert name == "federation-bloodmnist-iid-2"
+    config: dict[str, results.ConfigValue] = {
+        "kind": "federation",
+        "dataset": "bloodmnist",
+        "split": "non-iid",
+        "strategy": "fedavg",
+        "seed": 2,
+    }
+    assert results.run_name(config | {"epsilon": 4.0}) == "federation-bloodmnist-non-iid-fedavg-eps4-seed2"
+    assert (
+        results.run_name(config | {"epsilon": float("inf")})
+        == "federation-bloodmnist-non-iid-fedavg-epsinf-seed2"
+    )

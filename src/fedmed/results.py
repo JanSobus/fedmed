@@ -19,15 +19,21 @@ class RoundRecord(BaseModel):
     global_loss: NonNegativeFloat
     hospital_accuracy: dict[str, Probability] = Field(default_factory=dict)
     """Accuracy of the shared model on each Hospital's own held-out images, keyed by Hospital id."""
+    hospital_epsilon: dict[str, NonNegativeFloat] = Field(default_factory=dict)
+    """Privacy budget each Hospital has spent so far (Patient-level DP runs only)."""
 
 
 class RunResult(BaseModel):
     """Everything one run produced: how it was configured and what it measured."""
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", validate_assignment=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        extra="forbid", validate_assignment=True, ser_json_inf_nan="constants"
+    )
 
     config: dict[str, ConfigValue]
     rounds: list[RoundRecord] = Field(default_factory=list)
+    hospital_noise_multiplier: dict[str, NonNegativeFloat] = Field(default_factory=dict)
+    """DP-SGD noise multiplier each Hospital calibrated for its Privacy budget."""
     energy_kwh: NonNegativeFloat | None = None
 
     @model_validator(mode="after")
@@ -54,5 +60,9 @@ def read_all(runs_dir: Path) -> list[RunResult]:
 
 def run_name(config: dict[str, ConfigValue]) -> str:
     """A file-name-safe identifier for a run, built from the settings that vary."""
-    keys = ("kind", "dataset", "split", "strategy", "seed")
-    return "-".join(f"{config[k]}" for k in keys if k in config)
+    parts = [f"{config[k]}" for k in ("kind", "dataset", "split", "strategy") if k in config]
+    if "epsilon" in config:
+        parts.append(f"eps{config['epsilon']:g}")
+    if "seed" in config:
+        parts.append(f"seed{config['seed']}")
+    return "-".join(parts)

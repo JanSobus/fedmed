@@ -43,6 +43,7 @@ dataset = "bloodmnist"        # "bloodmnist" or "synthetic" (tests)
 split = "non-iid"             # "non-iid" (Dirichlet) or "iid"
 alpha = 0.5                   # Dirichlet concentration for the Non-IID split
 strategy = "fedavg"
+epsilon = inf                 # Privacy budget per Hospital (Patient-level DP); inf = no DP
 seed = 0
 num-rounds = 20
 num-hospitals = 4
@@ -72,7 +73,11 @@ reportUnusedCallResult = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-filterwarnings = ["ignore::DeprecationWarning:typer"]
+filterwarnings = [
+    "ignore::DeprecationWarning:typer",
+    "ignore:Secure RNG turned off:UserWarning",  # research mode; see README limitations
+    "ignore:Full backward hook is firing:UserWarning",
+]
 markers = ["slow: starts Flower's simulation engine (deselect with -m 'not slow')"]
 
 # CPU-only PyTorch wheels everywhere: the Linux wheels on PyPI bundle CUDA (several GB),

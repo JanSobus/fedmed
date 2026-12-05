@@ -24,9 +24,21 @@ def test_split_alpha_is_used_only_for_the_non_iid_split() -> None:
     assert RunSettings.model_validate(_defaults() | {"split": "iid"}).split_alpha is None
 
 
+def test_dp_is_off_by_default_and_on_for_a_finite_epsilon() -> None:
+    assert not RunSettings.model_validate(_defaults()).dp_enabled
+    assert RunSettings.model_validate(_defaults() | {"epsilon": 4.0}).dp_enabled
+
+
 @pytest.mark.parametrize(
     "override",
-    [{"split": "noniid"}, {"alpha": 0.0}, {"momentum": 1.0}, {"num-hospitals": 1}, {"num-rouds": 20}],
+    [
+        {"epsilon": 0.0},
+        {"split": "noniid"},
+        {"alpha": 0.0},
+        {"momentum": 1.0},
+        {"num-hospitals": 1},
+        {"num-rouds": 20},
+    ],
 )
 def test_invalid_or_misspelled_settings_are_rejected(override: dict[str, object]) -> None:
     with pytest.raises(ValidationError):

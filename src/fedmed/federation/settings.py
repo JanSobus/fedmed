@@ -5,6 +5,7 @@ typo such as `split="noniid"` stops the run at once with a clear message, rather
 than failing deep inside a Hospital.
 """
 
+import math
 from typing import ClassVar, Literal
 
 from flwr.app import Context
@@ -23,6 +24,8 @@ class RunSettings(BaseModel):
     alpha: PositiveFloat
     """Dirichlet concentration, used only by the Non-IID split."""
     strategy: Literal["fedavg"]
+    epsilon: PositiveFloat
+    """Privacy budget per Hospital for Patient-level DP; inf disables DP."""
     seed: int = Field(ge=0)
     num_rounds: PositiveInt
     num_hospitals: int = Field(ge=2)
@@ -37,6 +40,10 @@ class RunSettings(BaseModel):
     def split_alpha(self) -> float | None:
         """The Dirichlet alpha to split with, or None for IID."""
         return self.alpha if self.split == "non-iid" else None
+
+    @property
+    def dp_enabled(self) -> bool:
+        return math.isfinite(self.epsilon)
 
     @classmethod
     def from_context(cls, context: Context) -> "RunSettings":

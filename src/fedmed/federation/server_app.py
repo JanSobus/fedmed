@@ -29,9 +29,25 @@ def main(grid: Grid, context: Context) -> None:
     config = {"kind": "federation", **{k: v for k, v in context.run_config.items() if k != "runs-dir"}}
     run = results.RunResult(config=config)
 
-    # Within a Round, Flower runs the Hospitals' evaluation before the Server's own,
-    # so Hospital accuracy is collected first and attached to the Round's record.
+    # Within a Round, Flower runs Hospital training, then the Hospitals' evaluation, then
+    # the Server's own evaluation. Per-Hospital numbers are collected along the way and
+    # attached to the Round's record by the Server's evaluation.
     hospital_accuracy: dict[str, float] = {}
+    hospital_epsilon: dict[str, float] = {}
+
+    def collect_training_metrics(replies: list[RecordDict], weighting_key: str) -> MetricRecord:
+        hospital_epsilon.clear()
+        loss = 0.0
+        weight = 0.0
+        for reply in replies:
+            m = reply.metric_records["metrics"]
+            hospital, n = str(m["hospital"]), float(m[weighting_key])  # pyright: ignore[reportArgumentType]
+            loss += float(m["train-loss"]) * n  # pyright: ignore[reportArgumentType]
+            weight += n
+            if "epsilon" in m:
+                hospital_epsilon[hospital] = float(m["epsilon"])  # pyright: ignore[reportArgumentType]
+                run.hospital_noise_multiplier[hospital] = float(m["noise-multiplier"])  # pyright: ignore[reportArgumentType]
+        return MetricRecord({"train-loss": loss / max(weight, 1.0)})
 
     def collect_hospital_accuracy(replies: list[RecordDict], weighting_key: str) -> MetricRecord:
         hospital_accuracy.clear()
@@ -55,9 +71,11 @@ def main(grid: Grid, context: Context) -> None:
                 global_accuracy=ev.accuracy,
                 global_loss=ev.loss,
                 hospital_accuracy=dict(sorted(hospital_accuracy.items())),
+                hospital_epsilon=dict(sorted(hospital_epsilon.items())),
             )
         )
         hospital_accuracy.clear()
+        hospital_epsilon.clear()
         return MetricRecord({"accuracy": ev.accuracy, "loss": ev.loss})
 
     strategy = FedAvg(
@@ -66,6 +84,7 @@ def main(grid: Grid, context: Context) -> None:
         min_train_nodes=settings.num_hospitals,
         min_evaluate_nodes=settings.num_hospitals,
         min_available_nodes=settings.num_hospitals,
+        train_metrics_aggr_fn=collect_training_metrics,
         evaluate_metrics_aggr_fn=collect_hospital_accuracy,
     )
     strategy.start(

@@ -1,9 +1,10 @@
 """A Hospital: trains the shared model on its own images and sends back its Hospital update."""
 
 import torch
-from flwr.app import ArrayRecord, Context, Message, MetricRecord, RecordDict
+from flwr.app import ArrayRecord, ConfigRecord, Context, Message, MetricRecord, MetricRecordValues, RecordDict
 from flwr.clientapp import ClientApp
 
+from fedmed import privacy
 from fedmed.data import HospitalData, hospital_data
 from fedmed.federation.settings import RunSettings
 from fedmed.model import Net
@@ -11,6 +12,9 @@ from fedmed.training import evaluate as evaluate_model
 from fedmed.training import sgd, train_epoch
 
 app = ClientApp()
+
+ACCOUNTANT_STATE = "privacy-accountant"
+"""Key in the Hospital's persistent Flower state holding its Privacy accountant's step count."""
 
 
 def _setup(msg: Message, context: Context) -> tuple[RunSettings, int, Net, HospitalData]:
@@ -25,6 +29,15 @@ def _setup(msg: Message, context: Context) -> tuple[RunSettings, int, Net, Hospi
     return settings, hospital, model, data
 
 
+def _steps_so_far(context: Context) -> int:
+    record = context.state.config_records.get(ACCOUNTANT_STATE)
+    if record is None:
+        return 0
+    steps = record["steps"]
+    assert isinstance(steps, int)
+    return steps
+
+
 @app.train()
 def train(msg: Message, context: Context) -> Message:
     settings, hospital, model, data = _setup(msg, context)
@@ -33,13 +46,30 @@ def train(msg: Message, context: Context) -> Message:
     torch.manual_seed(settings.seed * 10_000 + server_round * 100 + hospital)  # pyright: ignore[reportUnknownMemberType]
 
     loader = data.train.loader(settings.batch_size, shuffle=True, seed=settings.seed + server_round)
-    optimizer = sgd(model, settings.learning_rate, settings.momentum)
+    optimizer: torch.optim.Optimizer = sgd(model, settings.learning_rate, settings.momentum)
+    trained: torch.nn.Module = model
+    metrics: dict[str, MetricRecordValues] = {"hospital": hospital, "num-examples": len(data.train)}
+
+    accountant = None
+    if settings.dp_enabled:
+        plan = privacy.plan(
+            settings.epsilon, len(data.train), settings.batch_size, settings.num_rounds, settings.local_epochs
+        )
+        accountant = privacy.restore_accountant(plan, _steps_so_far(context))
+        trained, optimizer, loader = privacy.make_private(model, optimizer, loader, plan, accountant)
+        metrics["noise-multiplier"] = plan.noise_multiplier
+
     loss = 0.0
     for _ in range(settings.local_epochs):
-        loss = train_epoch(model, loader, optimizer)
+        loss = train_epoch(trained, loader, optimizer)
+    metrics["train-loss"] = loss
 
-    metrics = MetricRecord({"train-loss": loss, "num-examples": len(data.train)})
-    content = RecordDict({"arrays": ArrayRecord(model.state_dict()), "metrics": metrics})
+    if accountant is not None:
+        context.state[ACCOUNTANT_STATE] = ConfigRecord({"steps": privacy.steps_taken(accountant)})
+        metrics["epsilon"] = privacy.epsilon_spent(accountant)
+
+    # `model` shares its parameters with the DP wrapper, so its state_dict has the trained weights.
+    content = RecordDict({"arrays": ArrayRecord(model.state_dict()), "metrics": MetricRecord(metrics)})
     return Message(content=content, reply_to=msg)
 
 
