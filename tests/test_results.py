@@ -80,3 +80,23 @@ def test_run_name_uses_the_settings_that_vary() -> None:
     )
     fedprox = config | {"strategy": "fedprox", "proximal-mu": 0.1, "epsilon": float("inf")}
     assert results.run_name(fedprox) == "federation-bloodmnist-non-iid-fedprox-mu0.1-epsinf-seed2"
+
+
+def test_cumulative_volume_and_volume_to_reach_a_target() -> None:
+    def record(n: int, accuracy: float, sent: int) -> results.RoundRecord:
+        per_hospital = {"0": sent // 2, "1": sent // 2}
+        return results.RoundRecord(
+            round=n,
+            global_accuracy=accuracy,
+            global_loss=1.0,
+            downlink_bytes=per_hospital,
+            uplink_bytes=per_hospital,
+        )
+
+    run = results.RunResult(
+        config={}, rounds=[record(0, 0.1, 0), record(1, 0.6, 1_000_000), record(2, 0.9, 1_000_000)]
+    )
+    assert results.cumulative_mb(run) == [0.0, 2.0, 4.0]
+    assert results.mb_to_reach(run, 0.5) == 2.0
+    assert results.mb_to_reach(run, 0.9) == 4.0
+    assert results.mb_to_reach(run, 0.95) is None

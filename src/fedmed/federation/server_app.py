@@ -7,10 +7,10 @@ from typing import TypedDict
 import torch
 from flwr.app import ArrayRecord, Context, MetricRecord, RecordDict
 from flwr.serverapp import Grid, ServerApp
-from flwr.serverapp.strategy import FedAvg, FedProx
 
 from fedmed import results
 from fedmed.data import load
+from fedmed.federation.communication import MeasuredFedAvg, MeasuredFedProx
 from fedmed.federation.settings import RunSettings
 from fedmed.model import Net
 from fedmed.training import evaluate
@@ -79,6 +79,8 @@ def main(grid: Grid, context: Context) -> None:
         model = Net()
         model.load_state_dict(arrays.to_torch_state_dict())
         ev = evaluate(model, test_loader)
+        traffic = strategy.meter.last_round  # this Round's training traffic (None before Round 1)
+        strategy.meter.last_round = None
         run.rounds.append(
             results.RoundRecord(
                 round=server_round,
@@ -87,6 +89,8 @@ def main(grid: Grid, context: Context) -> None:
                 class_accuracy={str(c): a for c, a in ev.class_accuracy.items()},
                 hospital_accuracy=dict(sorted(hospital_accuracy.items())),
                 hospital_epsilon=dict(sorted(hospital_epsilon.items())),
+                downlink_bytes=traffic.downlink if traffic else {},
+                uplink_bytes=traffic.uplink if traffic else {},
             )
         )
         hospital_accuracy.clear()
@@ -103,9 +107,9 @@ def main(grid: Grid, context: Context) -> None:
         evaluate_metrics_aggr_fn=collect_hospital_accuracy,
     )
     strategy = (
-        FedProx(proximal_mu=settings.proximal_mu, **common)
+        MeasuredFedProx(proximal_mu=settings.proximal_mu, **common)
         if settings.strategy == "fedprox"
-        else FedAvg(**common)
+        else MeasuredFedAvg(**common)
     )
     strategy.start(
         grid=grid,

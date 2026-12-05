@@ -21,6 +21,10 @@ class RoundRecord(BaseModel):
     """Accuracy of the shared model on each Hospital's own held-out images, keyed by Hospital id."""
     class_accuracy: dict[str, Probability] = Field(default_factory=dict)
     """Global accuracy per class (recall on the official test set), keyed by class index."""
+    downlink_bytes: dict[str, NonNegativeInt] = Field(default_factory=dict)
+    """Training payload the Server sent each Hospital this Round (shared model plus config)."""
+    uplink_bytes: dict[str, NonNegativeInt] = Field(default_factory=dict)
+    """Training payload each Hospital sent the Server this Round (Hospital update plus metrics)."""
     hospital_epsilon: dict[str, NonNegativeFloat] = Field(default_factory=dict)
     """Privacy budget each Hospital has spent so far (Patient-level DP runs only)."""
 
@@ -65,6 +69,8 @@ def run_name(config: dict[str, ConfigValue]) -> str:
     parts = [f"{config[k]}" for k in ("kind", "dataset", "split", "strategy") if k in config]
     if config.get("strategy") == "fedprox":
         parts.append(f"mu{config['proximal-mu']:g}")
+    if config.get("precision") == "float16":
+        parts.append("fp16")
     if "epsilon" in config:
         parts.append(f"eps{config['epsilon']:g}")
     if "hospital" in config:
@@ -72,3 +78,24 @@ def run_name(config: dict[str, ConfigValue]) -> str:
     if "seed" in config:
         parts.append(f"seed{config['seed']}")
     return "-".join(parts)
+
+
+MB = 1_000_000
+
+
+def cumulative_mb(run: RunResult) -> list[float]:
+    """Communication volume (Downlink plus Uplink, all Hospitals) sent up to the end of each Round, in MB."""
+    total = 0
+    sent: list[float] = []
+    for record in run.rounds:
+        total += sum(record.downlink_bytes.values()) + sum(record.uplink_bytes.values())
+        sent.append(total / MB)
+    return sent
+
+
+def mb_to_reach(run: RunResult, target: float) -> float | None:
+    """Communication volume needed until Global accuracy first reaches `target`; None if it never does."""
+    for record, sent in zip(run.rounds, cumulative_mb(run), strict=True):
+        if record.global_accuracy >= target:
+            return sent
+    return None

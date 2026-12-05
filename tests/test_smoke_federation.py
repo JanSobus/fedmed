@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from fedmed import results
+from fedmed.model import Net, count_parameters
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -60,3 +61,13 @@ def test_tiny_federation_writes_a_results_file(tmp_path: Path) -> None:
         assert len(set(spent)) == len(spent)
         assert 3.9 <= spent[-1] <= 4.0
     assert set(run.hospital_noise_multiplier) == {"0", "1"}
+
+    # Communication volume is recorded for every Hospital in every training Round.
+    assert run.rounds[0].uplink_bytes == {}
+    assert run.rounds[0].downlink_bytes == {}
+    model_bytes = 4 * count_parameters(Net())
+    for record in run.rounds[1:]:
+        assert set(record.uplink_bytes) == set(record.downlink_bytes) == {"0", "1"}
+        for hospital in ("0", "1"):
+            assert model_bytes < record.uplink_bytes[hospital] < 1.02 * model_bytes
+            assert model_bytes < record.downlink_bytes[hospital] < 1.02 * model_bytes

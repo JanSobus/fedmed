@@ -20,7 +20,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from fedmed.data import DatasetName, load, split_hospitals
-from fedmed.results import RunResult, read_all
+from fedmed.results import RunResult, cumulative_mb, mb_to_reach, read_all
 
 CATEGORICAL = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 TEXT_PRIMARY = "#1f1f1f"
@@ -357,10 +357,100 @@ def plot_class_accuracy(runs: list[RunResult], out: Path, split: str = "non-iid"
     return path
 
 
+def _no_dp_any_precision(run: RunResult, split: str) -> bool:
+    c = run.config
+    return (
+        c.get("kind") == "federation"
+        and c.get("split") == split
+        and c.get("strategy") == "fedavg"
+        and not math.isfinite(float(c.get("epsilon", math.inf)))
+    )
+
+
+TARGET_ACCURACY = {"non-iid": 0.80, "iid": 0.85}
+"""Global accuracy at which "MB to reach the target" is read off, per split."""
+
+
+def plot_communication(runs: list[RunResult], out: Path) -> Path | None:
+    """Global accuracy against cumulative Communication volume, FedAvg float32 vs float16 (no DP)."""
+    splits = [("non-iid", "Non-IID (Dirichlet α = 0.5)"), ("iid", "IID (control)")]  # noqa: RUF001
+    precisions = [("float32", "float32 updates"), ("float16", "float16 updates (Update compression)")]
+    measured = [r for r in runs if any(record.uplink_bytes for record in r.rounds)]
+    if not any(
+        _no_dp_any_precision(r, sp) and r.config.get("precision") == "float16"
+        for r in measured
+        for sp, _ in splits
+    ):
+        return None
+    _style()
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
+    for ax, (split, title) in zip(axes, splits, strict=True):
+        target = TARGET_ACCURACY[split]
+        ax.axhline(target, color=TEXT_SECONDARY, linewidth=1, linestyle=":")
+        ax.annotate(
+            f"target {target:.2f}",
+            (0, target),
+            xycoords=("axes fraction", "data"),
+            xytext=(2, 3),
+            textcoords="offset points",
+            va="bottom",
+            color=TEXT_SECONDARY,
+            fontsize=8,
+        )
+        for slot, (precision, label) in enumerate(precisions):
+            chosen = [
+                r
+                for r in measured
+                if _no_dp_any_precision(r, split) and r.config.get("precision", "float32") == precision
+            ]
+            if not chosen:
+                continue
+            run = chosen[0]
+            sent = cumulative_mb(run)
+            accuracy = [r.global_accuracy for r in run.rounds]
+            reached = mb_to_reach(run, target)
+            suffix = f", target at {reached:.0f} MB" if reached is not None else ""
+            ax.plot(sent, accuracy, color=CATEGORICAL[slot], linewidth=2, label=f"{label}{suffix}")
+            if reached is not None:
+                ax.plot(
+                    [reached],
+                    [accuracy[sent.index(reached)]],
+                    marker="o",
+                    markersize=7,
+                    color=CATEGORICAL[slot],
+                    markeredgecolor="white",
+                    markeredgewidth=2,
+                    zorder=3,
+                )
+        ax.set_title(title, loc="left")
+        ax.set_xlabel("Cumulative MB sent (Downlink + Uplink)")
+        ax.set_xlim(0, None)
+        ax.legend(loc="lower right", fontsize=8)
+    axes[0].set_ylabel("Global accuracy")
+    axes[0].set_ylim(0.4, 1.0)
+    fig.suptitle(
+        "Communication volume, FedAvg without DP, 4 Hospitals: float16 updates halve the Uplink",
+        x=0.02,
+        ha="left",
+        fontsize=11,
+    )
+    fig.tight_layout()
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "communication.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
 def plot_all(runs_dir: Path, out: Path) -> list[Path]:
     """Regenerate every figure: the split from the data, the rest from the results files."""
     runs = read_all(runs_dir) if runs_dir.exists() else []
     paths = [plot_hospital_split(out)]
-    optional = (plot_convergence(runs, out), plot_class_accuracy(runs, out), plot_privacy_accuracy(runs, out))
+    optional = (
+        plot_convergence(runs, out),
+        plot_class_accuracy(runs, out),
+        plot_communication(runs, out),
+        plot_privacy_accuracy(runs, out),
+    )
     paths += [p for p in optional if p is not None]
     return paths

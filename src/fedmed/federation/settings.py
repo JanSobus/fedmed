@@ -36,6 +36,8 @@ class RunSettings(BaseModel):
     strategy: Literal["fedavg", "fedprox"]
     proximal_mu: NonNegativeFloat
     """FedProx proximal coefficient mu; ignored by FedAvg."""
+    precision: Literal["float32", "float16"]
+    """Numeric precision of Hospital updates on the Uplink (Update compression)."""
     epsilon: PositiveFloat
     """Privacy budget per Hospital for Patient-level DP; inf disables DP."""
     split_seed: int = Field(ge=0)

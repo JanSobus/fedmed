@@ -1,11 +1,12 @@
 """A Hospital: trains the shared model on its own images and sends back its Hospital update."""
 
 import torch
-from flwr.app import ArrayRecord, ConfigRecord, Context, Message, MetricRecord, MetricRecordValues, RecordDict
+from flwr.app import ConfigRecord, Context, Message, MetricRecord, MetricRecordValues, RecordDict
 from flwr.clientapp import ClientApp
 
 from fedmed import privacy
 from fedmed.data import HospitalData, hospital_data
+from fedmed.federation.communication import compress
 from fedmed.federation.settings import RunSettings
 from fedmed.model import Net
 from fedmed.training import evaluate as evaluate_model
@@ -78,7 +79,8 @@ def train(msg: Message, context: Context) -> Message:
         metrics["epsilon"] = privacy.epsilon_spent(accountant)
 
     # `model` shares its parameters with the DP wrapper, so its state_dict has the trained weights.
-    content = RecordDict({"arrays": ArrayRecord(model.state_dict()), "metrics": MetricRecord(metrics)})
+    update = compress(model.state_dict(), settings.precision)
+    content = RecordDict({"arrays": update, "metrics": MetricRecord(metrics)})
     return Message(content=content, reply_to=msg)
 
 
