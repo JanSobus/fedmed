@@ -1,44 +1,43 @@
-"""Typed access to the run configuration in `[tool.flwr.app.config]`."""
+"""The run configuration from `[tool.flwr.app.config]`, validated on entry.
 
-from dataclasses import dataclass
+Flower hands every app an untyped `context.run_config`. Validating it here means a
+typo such as `split="noniid"` stops the run at once with a clear message, rather
+than failing deep inside a Hospital.
+"""
+
+from typing import ClassVar, Literal
 
 from flwr.app import Context
+from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt
 
 from fedmed.data import DatasetName
 
 
-@dataclass(frozen=True)
-class RunSettings:
+class RunSettings(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        extra="forbid", frozen=True, alias_generator=lambda name: name.replace("_", "-")
+    )
+
     dataset: DatasetName
-    split: str
-    strategy: str
-    seed: int
-    num_rounds: int
-    num_hospitals: int
-    local_epochs: int
-    batch_size: int
-    learning_rate: float
-    momentum: float
-    threads_per_hospital: int
+    split: Literal["iid", "non-iid"]
+    alpha: PositiveFloat
+    """Dirichlet concentration, used only by the Non-IID split."""
+    strategy: Literal["fedavg"]
+    seed: int = Field(ge=0)
+    num_rounds: PositiveInt
+    num_hospitals: int = Field(ge=2)
+    local_epochs: PositiveInt
+    batch_size: PositiveInt
+    learning_rate: PositiveFloat
+    momentum: float = Field(ge=0.0, lt=1.0)
+    threads_per_hospital: PositiveInt
     runs_dir: str
+
+    @property
+    def split_alpha(self) -> float | None:
+        """The Dirichlet alpha to split with, or None for IID."""
+        return self.alpha if self.split == "non-iid" else None
 
     @classmethod
     def from_context(cls, context: Context) -> "RunSettings":
-        c = context.run_config
-        dataset = str(c["dataset"])
-        if dataset not in ("bloodmnist", "synthetic"):
-            raise ValueError(f"Unknown dataset {dataset!r}")
-        return cls(
-            dataset=dataset,
-            split=str(c["split"]),
-            strategy=str(c["strategy"]),
-            seed=int(c["seed"]),
-            num_rounds=int(c["num-rounds"]),
-            num_hospitals=int(c["num-hospitals"]),
-            local_epochs=int(c["local-epochs"]),
-            batch_size=int(c["batch-size"]),
-            learning_rate=float(c["learning-rate"]),
-            momentum=float(c["momentum"]),
-            threads_per_hospital=int(c["threads-per-hospital"]),
-            runs_dir=str(c["runs-dir"]),
-        )
+        return cls.model_validate(dict(context.run_config))

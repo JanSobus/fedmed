@@ -1,59 +1,51 @@
-"""The results file: one JSON document per run, read back by the plots."""
+"""The results file: one JSON document per run, validated when written and when read back."""
 
-import json
-from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import Annotated, ClassVar, Self
+
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, NonNegativeInt, model_validator
 
 type ConfigValue = str | int | float | bool
+type Probability = Annotated[float, Field(ge=0.0, le=1.0)]
 
 
-@dataclass
-class RoundRecord:
+class RoundRecord(BaseModel):
     """Measurements taken by the Server at the end of one Round."""
 
-    round: int
-    global_accuracy: float
-    global_loss: float
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    round: NonNegativeInt
+    global_accuracy: Probability
+    global_loss: NonNegativeFloat
+    hospital_accuracy: dict[str, Probability] = Field(default_factory=dict)
+    """Accuracy of the shared model on each Hospital's own held-out images, keyed by Hospital id."""
 
 
-@dataclass
-class RunResult:
+class RunResult(BaseModel):
     """Everything one run produced: how it was configured and what it measured."""
 
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", validate_assignment=True)
+
     config: dict[str, ConfigValue]
-    rounds: list[RoundRecord] = field(default_factory=lambda: [])
-    energy_kwh: float | None = None
+    rounds: list[RoundRecord] = Field(default_factory=list)
+    energy_kwh: NonNegativeFloat | None = None
 
-    @classmethod
-    def from_json(cls, text: str) -> "RunResult":
-        data = cast(_RunResultJson, json.loads(text))
-        return cls(
-            config=data["config"],
-            rounds=[RoundRecord(**r) for r in data["rounds"]],
-            energy_kwh=data["energy_kwh"],
-        )
-
-
-class _RoundRecordJson(TypedDict):
-    round: int
-    global_accuracy: float
-    global_loss: float
-
-
-class _RunResultJson(TypedDict):
-    config: dict[str, ConfigValue]
-    rounds: list[_RoundRecordJson]
-    energy_kwh: float | None
+    @model_validator(mode="after")
+    def _rounds_are_in_order(self) -> Self:
+        numbers = [r.round for r in self.rounds]
+        if numbers != sorted(set(numbers)):
+            raise ValueError(f"Rounds must be strictly increasing, got {numbers}")
+        return self
 
 
 def write(result: RunResult, path: Path) -> None:
+    validated = RunResult.model_validate(result.model_dump())  # catches in-place mutations of rounds
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(asdict(result), indent=2), encoding="utf-8")
+    path.write_text(validated.model_dump_json(indent=2), encoding="utf-8")
 
 
 def read(path: Path) -> RunResult:
-    return RunResult.from_json(path.read_text(encoding="utf-8"))
+    return RunResult.model_validate_json(path.read_text(encoding="utf-8"))
 
 
 def read_all(runs_dir: Path) -> list[RunResult]:

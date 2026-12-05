@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import torch
-from flwr.app import ArrayRecord, Context, MetricRecord
+from flwr.app import ArrayRecord, Context, MetricRecord, RecordDict
 from flwr.serverapp import Grid, ServerApp
 from flwr.serverapp.strategy import FedAvg
 
@@ -29,20 +29,44 @@ def main(grid: Grid, context: Context) -> None:
     config = {"kind": "federation", **{k: v for k, v in context.run_config.items() if k != "runs-dir"}}
     run = results.RunResult(config=config)
 
+    # Within a Round, Flower runs the Hospitals' evaluation before the Server's own,
+    # so Hospital accuracy is collected first and attached to the Round's record.
+    hospital_accuracy: dict[str, float] = {}
+
+    def collect_hospital_accuracy(replies: list[RecordDict], weighting_key: str) -> MetricRecord:
+        hospital_accuracy.clear()
+        total = 0.0
+        weight = 0.0
+        for reply in replies:
+            m = reply.metric_records["metrics"]
+            acc, n = float(m["accuracy"]), float(m[weighting_key])  # pyright: ignore[reportArgumentType]
+            hospital_accuracy[str(m["hospital"])] = acc
+            total += acc * n
+            weight += n
+        return MetricRecord({"accuracy": total / max(weight, 1.0)})
+
     def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
         model = Net()
         model.load_state_dict(arrays.to_torch_state_dict())
         ev = evaluate(model, test_loader)
         run.rounds.append(
-            results.RoundRecord(round=server_round, global_accuracy=ev.accuracy, global_loss=ev.loss)
+            results.RoundRecord(
+                round=server_round,
+                global_accuracy=ev.accuracy,
+                global_loss=ev.loss,
+                hospital_accuracy=dict(sorted(hospital_accuracy.items())),
+            )
         )
+        hospital_accuracy.clear()
         return MetricRecord({"accuracy": ev.accuracy, "loss": ev.loss})
 
     strategy = FedAvg(
         fraction_train=1.0,
-        fraction_evaluate=0.0,
+        fraction_evaluate=1.0,
         min_train_nodes=settings.num_hospitals,
+        min_evaluate_nodes=settings.num_hospitals,
         min_available_nodes=settings.num_hospitals,
+        evaluate_metrics_aggr_fn=collect_hospital_accuracy,
     )
     strategy.start(
         grid=grid,

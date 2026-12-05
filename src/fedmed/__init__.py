@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from fedmed!")
+"""FedMed: federated learning across Hospitals on BloodMNIST."""
