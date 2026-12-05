@@ -9,6 +9,7 @@ dist/
 # Data, runs, artefacts
 data/
 runs/
+runs-*/
 outputs/
 *.pt
 *.ckpt

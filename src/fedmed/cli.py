@@ -1,4 +1,4 @@
-"""Command-line entry points: `fedmed baselines` and `fedmed plots`."""
+"""Command-line entry points: `fedmed baselines`, `fedmed sweep` and `fedmed plots`."""
 
 import argparse
 import time
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import torch
 
-from fedmed import baselines, plots, results
+from fedmed import baselines, plots, results, sweep
 from fedmed.federation.settings import RunSettings
 
 
@@ -52,6 +52,13 @@ def main(argv: list[str] | None = None) -> None:
     b.add_argument("--threads", type=int, default=torch.get_num_threads())
     b.add_argument("--force", action="store_true", help="retrain even if the results file exists")
 
+    s = commands.add_parser("sweep", help="run every Federation configuration x seed with `flwr run`")
+    s.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
+    s.add_argument(
+        "--config", type=Path, default=Path("pyproject.toml"), help="the Flower app's pyproject.toml"
+    )
+    s.add_argument("--force", action="store_true", help="rerun even if the results file exists")
+
     p = commands.add_parser("plots", help="regenerate the README figures from the results files")
     p.add_argument("--runs-dir", type=Path, default=Path("runs"))
     p.add_argument("--out", type=Path, default=Path("docs/figures"))
@@ -59,6 +66,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.command == "baselines":
         _run_baselines(args)
+    elif args.command == "sweep":
+        sweep.run(args.config, args.seeds, args.force)
     elif args.command == "plots":
         for path in plots.plot_all(args.runs_dir, args.out):
             print(f"Wrote {path}")

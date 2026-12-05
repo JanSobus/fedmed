@@ -198,13 +198,14 @@ def plot_privacy_accuracy(runs: list[RunResult], out: Path) -> Path | None:
         )
         ticks.append(x_inf)
         labels.append("∞\n(no DP)")
-    for x, m in zip(xs, means, strict=True):
+    for x, m, sd in zip(xs, means, stds, strict=True):
         ax.annotate(
             f"{m:.2f}",
-            (x, m),
-            xytext=(0, 8),
+            (x, m - sd),
+            xytext=(8, -6),
             textcoords="offset points",
-            ha="center",
+            ha="left",
+            va="top",
             color=TEXT_SECONDARY,
             fontsize=8,
         )
@@ -230,7 +231,7 @@ def plot_privacy_accuracy(runs: list[RunResult], out: Path) -> Path | None:
     ax.set_ylim(0.4, 1.0)
     seeds = max(len(v) for v in by_epsilon.values())
     ax.set_title(
-        f"Privacy vs accuracy: Non-IID FedAvg, Patient-level DP ({seeds} seed(s), mean ± std)", loc="left"
+        f"Privacy vs accuracy: Non-IID FedAvg, Patient-level DP ({seeds} seeds, mean ± std)", loc="left"
     )
     fig.tight_layout()
     out.mkdir(parents=True, exist_ok=True)
@@ -443,11 +444,13 @@ def plot_communication(runs: list[RunResult], out: Path) -> Path | None:
     return path
 
 
-def _federation(run: RunResult, strategy: str, precision: str, epsilon: float) -> bool:
+def _federation(
+    run: RunResult, strategy: str, precision: str, epsilon: float, split: str = "non-iid"
+) -> bool:
     c = run.config
     return (
         c.get("kind") == "federation"
-        and c.get("split") == "non-iid"
+        and c.get("split") == split
         and c.get("strategy") == strategy
         and c.get("precision", "float32") == precision
         and float(c.get("epsilon", math.inf)) == epsilon
@@ -589,6 +592,140 @@ def write_energy_table(runs: list[RunResult], out: Path) -> Path | None:
     return path
 
 
+def _kind(run: RunResult, kind: str, split: str = "non-iid") -> bool:
+    return run.config.get("kind") == kind and run.config.get("split") == split
+
+
+def plot_hospital_accuracy(runs: list[RunResult], out: Path) -> Path | None:
+    """Hospital accuracy (each Hospital's own held-out images), Non-IID, mean over seeds."""
+    local = [r for r in runs if _kind(r, "local-only")]
+    series: list[tuple[str, list[float]]] = []
+    if local:
+        own: dict[str, list[float]] = defaultdict(list)
+        for r in local:
+            h = str(r.config.get("hospital"))
+            own[h].append(r.rounds[-1].hospital_accuracy[h])
+        series.append(("Local-only (own model)", [float(np.mean(own[h])) for h in sorted(own)]))
+    for label, epsilon in (("FedAvg, no DP", math.inf), ("FedAvg, DP ε = 4", 4.0)):
+        chosen = [r for r in runs if _federation(r, "fedavg", "float32", epsilon)]
+        if chosen:
+            hospitals = sorted(chosen[0].rounds[-1].hospital_accuracy)
+            series.append(
+                (
+                    label,
+                    [float(np.mean([r.rounds[-1].hospital_accuracy[h] for r in chosen])) for h in hospitals],
+                )
+            )
+    if len(series) < 2:
+        return None
+    _style()
+    fig, ax = plt.subplots(figsize=(7, 3.6))
+    num_hospitals = len(series[0][1])
+    y = np.arange(num_hospitals)[::-1]
+    offsets = np.linspace(-0.2, 0.2, len(series))
+    for slot, ((label, values), dy) in enumerate(zip(series, offsets, strict=True)):
+        ax.scatter(
+            values,
+            y + dy,
+            s=40,
+            color=CATEGORICAL[slot],
+            edgecolor="white",
+            linewidth=1,
+            label=label,
+            zorder=3,
+        )
+    ax.set_yticks(y, [hospital_name(h) for h in range(num_hospitals)])
+    ax.set_xlim(0, 1.02)
+    ax.set_xlabel("Hospital accuracy (each Hospital's own held-out images), mean over seeds")
+    ax.grid(axis="x", color=GRID)
+    ax.grid(axis="y", visible=False)
+    ax.legend(loc="lower left", fontsize=8)
+    fig.suptitle(
+        "Per-Hospital accuracy, Non-IID: who gains from joining the Federation",
+        x=0.02,
+        ha="left",
+        fontsize=11,
+    )
+    fig.tight_layout()
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "hospital-accuracy.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def _mean_sd(values: list[float]) -> str:
+    return f"{np.mean(values):.3f} ± {np.std(values):.3f}" if values else "n/a"
+
+
+FOOTNOTE = (
+    "Global accuracy and monocyte recall on the official BloodMNIST test set after 20 Rounds"
+    " (or epochs). MB: Downlink + Uplink payload, all Hospitals, all Rounds."
+    " Wh: CPU (measured) + RAM (estimated) per run."
+)
+
+
+def write_summary_table(runs: list[RunResult], out: Path) -> Path | None:
+    """Markdown summary for the README: one row per configuration, means over seeds."""
+    monocyte = str(BLOOD_CELL_CLASSES.index("monocyte"))
+    rows: list[str] = []
+
+    def add(
+        label: str, split: str, chosen: list[RunResult], energy_runs: list[list[RunResult]] | None = None
+    ) -> None:
+        if not chosen:
+            return
+        accuracy = _mean_sd([final_accuracy(r) for r in chosen])
+        mono = f"{np.mean([r.rounds[-1].class_accuracy.get(monocyte, np.nan) for r in chosen]):.2f}"
+        sent = [cumulative_mb(r)[-1] for r in chosen if any(rec.uplink_bytes for rec in r.rounds)]
+        mb = f"{np.mean(sent):.1f}" if sent else "n/a"
+        groups = energy_runs if energy_runs is not None else [[r] for r in chosen]
+        wh_values = [
+            sum(r.energy.total_kwh for r in g if r.energy) * 1000 for g in groups if all(r.energy for r in g)
+        ]
+        wh = f"{np.mean(wh_values):.2f}" if wh_values else "n/a"
+        rows.append(f"| {label} | {split} | {accuracy} | {mono} | {mb} | {wh} |")
+
+    for split, split_label in (("non-iid", "Non-IID"), ("iid", "IID")):
+        add("Centralized", split_label, [r for r in runs if _kind(r, "centralized", split)])
+        local = [r for r in runs if _kind(r, "local-only", split)]
+        by_seed: dict[int, list[RunResult]] = defaultdict(list)
+        for r in local:
+            by_seed[int(r.config.get("seed", 0))].append(r)
+        add("Local-only (mean of 4 models; Wh for all 4)", split_label, local, list(by_seed.values()))
+        add("FedAvg", split_label, [r for r in runs if _federation(r, "fedavg", "float32", math.inf, split)])
+        add(
+            "FedProx (μ = 0.01)",
+            split_label,
+            [r for r in runs if _federation(r, "fedprox", "float32", math.inf, split)],
+        )
+        add(
+            "FedAvg, float16 updates",
+            split_label,
+            [r for r in runs if _federation(r, "fedavg", "float16", math.inf, split)],
+        )
+    for epsilon in (8.0, 4.0, 2.0, 1.0):
+        add(
+            f"FedAvg, DP ε = {epsilon:g}",
+            "Non-IID",
+            [r for r in runs if _federation(r, "fedavg", "float32", epsilon)],
+        )
+    if not rows:
+        return None
+    seeds = sorted({int(r.config.get("seed", 0)) for r in runs})
+    lines = [
+        "| Configuration | Split | Global accuracy | Monocyte recall | MB sent | Wh |",
+        "|---|---|---|---|---|---|",
+        *rows,
+        "",
+        f"Mean ± standard deviation over seeds {', '.join(map(str, seeds))}. " + FOOTNOTE,
+    ]
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "summary.md"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
 def plot_all(runs_dir: Path, out: Path) -> list[Path]:
     """Regenerate every figure: the split from the data, the rest from the results files."""
     runs = read_all(runs_dir) if runs_dir.exists() else []
@@ -600,6 +737,8 @@ def plot_all(runs_dir: Path, out: Path) -> list[Path]:
         plot_privacy_accuracy(runs, out),
         plot_energy(runs, out),
         write_energy_table(runs, out),
+        plot_hospital_accuracy(runs, out),
+        write_summary_table(runs, out),
     )
     paths += [p for p in optional if p is not None]
     return paths
