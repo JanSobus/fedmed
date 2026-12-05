@@ -24,6 +24,12 @@ def test_split_alpha_is_used_only_for_the_non_iid_split() -> None:
     assert RunSettings.model_validate(_defaults() | {"split": "iid"}).split_alpha is None
 
 
+def test_fedprox_with_dp_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="FedProx"):
+        RunSettings.model_validate(_defaults() | {"strategy": "fedprox", "epsilon": 4.0})
+    assert RunSettings.model_validate(_defaults() | {"strategy": "fedprox"}).strategy == "fedprox"
+
+
 def test_dp_is_off_by_default_and_on_for_a_finite_epsilon() -> None:
     assert not RunSettings.model_validate(_defaults()).dp_enabled
     assert RunSettings.model_validate(_defaults() | {"epsilon": 4.0}).dp_enabled

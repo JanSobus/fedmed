@@ -24,7 +24,7 @@ def _setup(msg: Message, context: Context) -> tuple[RunSettings, int, Net, Hospi
     model = Net()
     model.load_state_dict(msg.content.array_records["arrays"].to_torch_state_dict())
     data = hospital_data(
-        settings.dataset, hospital, settings.num_hospitals, settings.seed, settings.split_alpha
+        settings.dataset, hospital, settings.num_hospitals, settings.split_seed, settings.split_alpha
     )
     return settings, hospital, model, data
 
@@ -59,9 +59,18 @@ def train(msg: Message, context: Context) -> Message:
         trained, optimizer, loader = privacy.make_private(model, optimizer, loader, plan, accountant)
         metrics["noise-multiplier"] = plan.noise_multiplier
 
+    # FedProx: the Server sends mu; the Hospital anchors to the shared model it received.
+    proximal_mu = 0.0
+    anchor: list[torch.Tensor] | None = None
+    if settings.strategy == "fedprox":
+        mu = msg.content.config_records["config"]["proximal-mu"]
+        assert isinstance(mu, float)
+        proximal_mu = mu
+        anchor = [p.detach().clone() for p in model.parameters()]
+
     loss = 0.0
     for _ in range(settings.local_epochs):
-        loss = train_epoch(trained, loader, optimizer)
+        loss = train_epoch(trained, loader, optimizer, proximal_mu=proximal_mu, anchor=anchor)
     metrics["train-loss"] = loss
 
     if accountant is not None:

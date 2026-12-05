@@ -50,7 +50,7 @@ def test_no_hospital_is_left_with_a_degenerate_share() -> None:
 
 
 def test_hospital_test_images_are_held_out_from_its_training_images() -> None:
-    data = hospital_data("synthetic", hospital=0, num_hospitals=2, seed=0, alpha=0.5)
+    data = hospital_data("synthetic", hospital=0, num_hospitals=2, split_seed=0, alpha=0.5)
     train = {x.numpy().tobytes() for x in data.train.images}
     test = {x.numpy().tobytes() for x in data.test.images}
     assert train.isdisjoint(test)

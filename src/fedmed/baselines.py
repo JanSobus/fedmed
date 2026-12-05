@@ -31,6 +31,7 @@ def _config(
         "dataset": settings.dataset,
         "split": settings.split,
         "alpha": settings.alpha,
+        "split-seed": settings.split_seed,
         "seed": settings.seed,
         "num-hospitals": settings.num_hospitals,
         "epochs": settings.num_rounds * settings.local_epochs,
@@ -64,6 +65,7 @@ def _train(
                 round=epoch,
                 global_accuracy=ev.accuracy,
                 global_loss=ev.loss,
+                class_accuracy={str(c): a for c, a in ev.class_accuracy.items()},
                 hospital_accuracy={str(h): evaluate(model, t).accuracy for h, t in hospital_tests.items()},
             )
         )
@@ -78,7 +80,9 @@ def _train(
 
 def _all_hospitals(settings: RunSettings) -> dict[int, HospitalData]:
     return {
-        h: hospital_data(settings.dataset, h, settings.num_hospitals, settings.seed, settings.split_alpha)
+        h: hospital_data(
+            settings.dataset, h, settings.num_hospitals, settings.split_seed, settings.split_alpha
+        )
         for h in range(settings.num_hospitals)
     }
 

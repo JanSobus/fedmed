@@ -12,14 +12,24 @@ class Evaluation:
     loss: float
     accuracy: float
     num_examples: int
+    class_accuracy: dict[int, float]
+    """Recall per class (share of that class's images classified correctly), for classes present."""
 
 
 def train_epoch(
     model: nn.Module,
     loader: DataLoader[tuple[torch.Tensor, ...]],
     optimizer: torch.optim.Optimizer,
+    proximal_mu: float = 0.0,
+    anchor: list[torch.Tensor] | None = None,
 ) -> float:
-    """Train for one pass over `loader`. Returns the mean training loss."""
+    """Train for one pass over `loader`. Returns the mean training loss (without the proximal term).
+
+    With `proximal_mu > 0` (FedProx), adds (mu / 2) * ||w - anchor||^2 to every step's
+    loss, pulling the Hospital's weights towards the shared model it started from.
+    """
+    if proximal_mu > 0 and anchor is None:
+        raise ValueError("FedProx needs the shared model's weights as the anchor")
     model.train()
     criterion = nn.CrossEntropyLoss()
     total_loss = 0.0
@@ -29,7 +39,11 @@ def train_epoch(
             continue
         optimizer.zero_grad()
         loss = criterion(model(images), labels)
-        loss.backward()
+        objective = loss
+        if proximal_mu > 0 and anchor is not None:
+            drift = sum(((p - a) ** 2).sum() for p, a in zip(model.parameters(), anchor, strict=True))
+            objective = loss + (proximal_mu / 2) * drift
+        objective.backward()
         optimizer.step()
         total_loss += loss.item() * len(labels)
         total += len(labels)
@@ -44,12 +58,30 @@ def evaluate(model: nn.Module, loader: DataLoader[tuple[torch.Tensor, ...]]) -> 
     total_loss = 0.0
     correct = 0
     total = 0
+    per_class_total: torch.Tensor | None = None
+    per_class_correct: torch.Tensor | None = None
     for images, labels in loader:
         logits = model(images)
         total_loss += criterion(logits, labels).item()
-        correct += int((logits.argmax(dim=1) == labels).sum().item())
+        hits = logits.argmax(dim=1) == labels
+        correct += int(hits.sum().item())
         total += len(labels)
-    return Evaluation(loss=total_loss / max(total, 1), accuracy=correct / max(total, 1), num_examples=total)
+        n = torch.bincount(labels, minlength=logits.shape[1])
+        c = torch.bincount(labels[hits], minlength=logits.shape[1])
+        per_class_total = n if per_class_total is None else per_class_total + n
+        per_class_correct = c if per_class_correct is None else per_class_correct + c
+    class_accuracy: dict[int, float] = {}
+    if per_class_total is not None and per_class_correct is not None:
+        for cls in range(len(per_class_total)):
+            n, c = int(per_class_total[cls]), int(per_class_correct[cls])
+            if n > 0:
+                class_accuracy[cls] = c / n
+    return Evaluation(
+        loss=total_loss / max(total, 1),
+        accuracy=correct / max(total, 1),
+        num_examples=total,
+        class_accuracy=class_accuracy,
+    )
 
 
 def sgd(model: nn.Module, lr: float, momentum: float) -> torch.optim.SGD:

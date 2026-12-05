@@ -19,6 +19,8 @@ class RoundRecord(BaseModel):
     global_loss: NonNegativeFloat
     hospital_accuracy: dict[str, Probability] = Field(default_factory=dict)
     """Accuracy of the shared model on each Hospital's own held-out images, keyed by Hospital id."""
+    class_accuracy: dict[str, Probability] = Field(default_factory=dict)
+    """Global accuracy per class (recall on the official test set), keyed by class index."""
     hospital_epsilon: dict[str, NonNegativeFloat] = Field(default_factory=dict)
     """Privacy budget each Hospital has spent so far (Patient-level DP runs only)."""
 
@@ -61,6 +63,8 @@ def read_all(runs_dir: Path) -> list[RunResult]:
 def run_name(config: dict[str, ConfigValue]) -> str:
     """A file-name-safe identifier for a run, built from the settings that vary."""
     parts = [f"{config[k]}" for k in ("kind", "dataset", "split", "strategy") if k in config]
+    if config.get("strategy") == "fedprox":
+        parts.append(f"mu{config['proximal-mu']:g}")
     if "epsilon" in config:
         parts.append(f"eps{config['epsilon']:g}")
     if "hospital" in config:

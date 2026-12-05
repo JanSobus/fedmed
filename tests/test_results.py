@@ -78,3 +78,5 @@ def test_run_name_uses_the_settings_that_vary() -> None:
         results.run_name(config | {"epsilon": float("inf")})
         == "federation-bloodmnist-non-iid-fedavg-epsinf-seed2"
     )
+    fedprox = config | {"strategy": "fedprox", "proximal-mu": 0.1, "epsilon": float("inf")}
+    assert results.run_name(fedprox) == "federation-bloodmnist-non-iid-fedprox-mu0.1-epsinf-seed2"

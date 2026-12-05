@@ -239,9 +239,128 @@ def plot_privacy_accuracy(runs: list[RunResult], out: Path) -> Path | None:
     return path
 
 
+def _no_dp_federation(run: RunResult, split: str, strategy: str) -> bool:
+    c = run.config
+    return (
+        c.get("kind") == "federation"
+        and c.get("split") == split
+        and c.get("strategy") == strategy
+        and not math.isfinite(float(c.get("epsilon", math.inf)))
+        and c.get("precision", "float32") == "float32"
+    )
+
+
+STRATEGY_LABELS = {"fedavg": "FedAvg", "fedprox": "FedProx"}
+
+
+def plot_convergence(runs: list[RunResult], out: Path) -> Path | None:
+    """Global accuracy per Round, FedAvg vs FedProx, Non-IID and IID side by side (no DP)."""
+    splits = [("non-iid", "Non-IID (Dirichlet α = 0.5)"), ("iid", "IID (control)")]  # noqa: RUF001
+    if not any(_no_dp_federation(r, sp, st) for r in runs for sp, _ in splits for st in STRATEGY_LABELS):
+        return None
+    _style()
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
+    for ax, (split, title) in zip(axes, splits, strict=True):
+        for slot, (strategy, label) in enumerate(STRATEGY_LABELS.items()):
+            curves = [
+                [r.global_accuracy for r in run.rounds]
+                for run in runs
+                if _no_dp_federation(run, split, strategy)
+            ]
+            if not curves:
+                continue
+            mean = np.mean(np.array(curves), axis=0)
+            ax.plot(
+                np.arange(len(mean)),
+                mean,
+                color=CATEGORICAL[slot],
+                linewidth=2,
+                label=f"{label} (final {mean[-1]:.2f})",
+            )
+        for kind, acc in _baselines(runs, split).items():
+            ax.axhline(acc, color=TEXT_SECONDARY, linewidth=1, linestyle="--")
+            above = kind == "centralized"
+            ax.annotate(
+                f"{kind} ({acc:.2f})",
+                (1, acc),
+                xycoords=("axes fraction", "data"),
+                xytext=(-2, 3 if above else -3),
+                textcoords="offset points",
+                ha="right",
+                va="bottom" if above else "top",
+                color=TEXT_SECONDARY,
+                fontsize=8,
+            )
+        ax.set_title(title, loc="left")
+        ax.set_xlabel("Round")
+        ax.set_xlim(0, None)
+        ax.set_xticks([0, 5, 10, 15, 20])
+        ax.legend(loc="lower center")
+    axes[0].set_ylabel("Global accuracy")
+    axes[0].set_ylim(0.4, 1.0)
+    fig.suptitle("Convergence without DP: FedAvg vs FedProx (μ = 0.01)", x=0.02, ha="left", fontsize=11)
+    fig.tight_layout()
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "convergence.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def plot_class_accuracy(runs: list[RunResult], out: Path, split: str = "non-iid") -> Path | None:
+    """Recall per blood-cell class on the official test set: Centralized vs FedAvg vs FedProx."""
+    series: list[tuple[str, list[RunResult]]] = [
+        (
+            "Centralized",
+            [r for r in runs if r.config.get("kind") == "centralized" and r.config.get("split") == split],
+        ),
+        ("FedAvg", [r for r in runs if _no_dp_federation(r, split, "fedavg")]),
+        ("FedProx", [r for r in runs if _no_dp_federation(r, split, "fedprox")]),
+    ]
+    series = [(label, rs) for label, rs in series if rs and rs[0].rounds[-1].class_accuracy]
+    if len(series) < 2:
+        return None
+    _style()
+    fig, ax = plt.subplots(figsize=(7, 4.2))
+    num_classes = len(BLOOD_CELL_CLASSES)
+    y = np.arange(num_classes)[::-1]
+    offsets = np.linspace(-0.22, 0.22, len(series))
+    for slot, ((label, rs), dy) in enumerate(zip(series, offsets, strict=True)):
+        recall = np.mean(
+            [[r.rounds[-1].class_accuracy.get(str(c), np.nan) for c in range(num_classes)] for r in rs],
+            axis=0,
+        )
+        ax.scatter(
+            recall,
+            y + dy,
+            s=36,
+            color=CATEGORICAL[slot],
+            edgecolor="white",
+            linewidth=1,
+            label=label,
+            zorder=3,
+        )
+    ax.set_yticks(y, BLOOD_CELL_CLASSES)
+    ax.set_xlim(-0.03, 1.03)
+    ax.set_xlabel("Recall on the official test set (share of each class classified correctly)")
+    ax.grid(axis="x", color=GRID)
+    ax.grid(axis="y", visible=False)
+    ax.legend(loc="center left", bbox_to_anchor=(0.12, 0.5))  # the empty band between recall 0.05 and 0.5
+    ax.set_title(
+        "Per-class accuracy, Non-IID, no DP: monocytes held by one Hospital are averaged away", loc="left"
+    )
+    fig.tight_layout()
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "class-accuracy.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
 def plot_all(runs_dir: Path, out: Path) -> list[Path]:
     """Regenerate every figure: the split from the data, the rest from the results files."""
     runs = read_all(runs_dir) if runs_dir.exists() else []
     paths = [plot_hospital_split(out)]
-    paths += [p for p in (plot_privacy_accuracy(runs, out),) if p is not None]
+    optional = (plot_convergence(runs, out), plot_class_accuracy(runs, out), plot_privacy_accuracy(runs, out))
+    paths += [p for p in optional if p is not None]
     return paths

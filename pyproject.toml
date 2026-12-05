@@ -42,9 +42,11 @@ clientapp = "fedmed.federation.client_app:app"
 dataset = "bloodmnist"        # "bloodmnist" or "synthetic" (tests)
 split = "non-iid"             # "non-iid" (Dirichlet) or "iid"
 alpha = 0.5                   # Dirichlet concentration for the Non-IID split
-strategy = "fedavg"
+strategy = "fedavg"            # "fedavg" or "fedprox"
+proximal-mu = 0.01            # FedProx proximal coefficient (ignored by FedAvg)
 epsilon = inf                 # Privacy budget per Hospital (Patient-level DP); inf = no DP
-seed = 0
+split-seed = 0                # fixes the Hospital split: Hospitals A-D are the same in every run
+seed = 0                      # training randomness only (initial weights, batch order, DP noise)
 num-rounds = 20
 num-hospitals = 4
 local-epochs = 1

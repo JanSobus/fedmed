@@ -1,11 +1,13 @@
 """The Server: coordinates the Rounds, evaluates the shared model and writes the results file."""
 
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypedDict
 
 import torch
 from flwr.app import ArrayRecord, Context, MetricRecord, RecordDict
 from flwr.serverapp import Grid, ServerApp
-from flwr.serverapp.strategy import FedAvg
+from flwr.serverapp.strategy import FedAvg, FedProx
 
 from fedmed import results
 from fedmed.data import load
@@ -14,6 +16,18 @@ from fedmed.model import Net
 from fedmed.training import evaluate
 
 app = ServerApp()
+
+
+class _StrategyArgs(TypedDict):
+    """Arguments shared by FedAvg and FedProx: every Hospital trains and evaluates every Round."""
+
+    fraction_train: float
+    fraction_evaluate: float
+    min_train_nodes: int
+    min_evaluate_nodes: int
+    min_available_nodes: int
+    train_metrics_aggr_fn: Callable[[list[RecordDict], str], MetricRecord]
+    evaluate_metrics_aggr_fn: Callable[[list[RecordDict], str], MetricRecord]
 
 
 @app.main()
@@ -70,6 +84,7 @@ def main(grid: Grid, context: Context) -> None:
                 round=server_round,
                 global_accuracy=ev.accuracy,
                 global_loss=ev.loss,
+                class_accuracy={str(c): a for c, a in ev.class_accuracy.items()},
                 hospital_accuracy=dict(sorted(hospital_accuracy.items())),
                 hospital_epsilon=dict(sorted(hospital_epsilon.items())),
             )
@@ -78,7 +93,7 @@ def main(grid: Grid, context: Context) -> None:
         hospital_epsilon.clear()
         return MetricRecord({"accuracy": ev.accuracy, "loss": ev.loss})
 
-    strategy = FedAvg(
+    common = _StrategyArgs(
         fraction_train=1.0,
         fraction_evaluate=1.0,
         min_train_nodes=settings.num_hospitals,
@@ -86,6 +101,11 @@ def main(grid: Grid, context: Context) -> None:
         min_available_nodes=settings.num_hospitals,
         train_metrics_aggr_fn=collect_training_metrics,
         evaluate_metrics_aggr_fn=collect_hospital_accuracy,
+    )
+    strategy = (
+        FedProx(proximal_mu=settings.proximal_mu, **common)
+        if settings.strategy == "fedprox"
+        else FedAvg(**common)
     )
     strategy.start(
         grid=grid,

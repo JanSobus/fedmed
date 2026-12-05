@@ -124,12 +124,12 @@ def split_hospitals(
 
 
 def hospital_data(
-    name: DatasetName, hospital: int, num_hospitals: int, seed: int, alpha: float | None
+    name: DatasetName, hospital: int, num_hospitals: int, split_seed: int, alpha: float | None
 ) -> HospitalData:
     """One Hospital's share of the official training set, minus a held-out test set."""
     train = load(name, "train")
-    parts = split_hospitals(train.labels.numpy(), num_hospitals, seed, alpha)
-    indices = np.random.default_rng([seed, hospital]).permutation(parts[hospital])
+    parts = split_hospitals(train.labels.numpy(), num_hospitals, split_seed, alpha)
+    indices = np.random.default_rng([split_seed, hospital]).permutation(parts[hospital])
     n_test = round(HOLDOUT_FRACTION * len(indices))
     return HospitalData(
         train=train.subset(np.sort(indices[n_test:])), test=train.subset(np.sort(indices[:n_test]))

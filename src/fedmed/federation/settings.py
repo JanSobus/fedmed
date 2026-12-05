@@ -8,10 +8,18 @@ than failing deep inside a Hospital.
 import math
 import tomllib
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, Self
 
 from flwr.app import Context
-from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeFloat,
+    PositiveFloat,
+    PositiveInt,
+    model_validator,
+)
 
 from fedmed.data import DatasetName
 
@@ -25,10 +33,15 @@ class RunSettings(BaseModel):
     split: Literal["iid", "non-iid"]
     alpha: PositiveFloat
     """Dirichlet concentration, used only by the Non-IID split."""
-    strategy: Literal["fedavg"]
+    strategy: Literal["fedavg", "fedprox"]
+    proximal_mu: NonNegativeFloat
+    """FedProx proximal coefficient mu; ignored by FedAvg."""
     epsilon: PositiveFloat
     """Privacy budget per Hospital for Patient-level DP; inf disables DP."""
+    split_seed: int = Field(ge=0)
+    """Seed of the Hospital split and hold-outs; fixed so Hospitals A-D are the same in every run."""
     seed: int = Field(ge=0)
+    """Seed of the training randomness only: initial weights, batch order, DP noise."""
     num_rounds: PositiveInt
     num_hospitals: int = Field(ge=2)
     local_epochs: PositiveInt
@@ -46,6 +59,14 @@ class RunSettings(BaseModel):
     @property
     def dp_enabled(self) -> bool:
         return math.isfinite(self.epsilon)
+
+    @model_validator(mode="after")
+    def _fedprox_is_not_combined_with_dp(self) -> Self:
+        # DP-SGD clips and noises per-image gradients; a proximal term added to the loss
+        # would be silently dropped by Opacus, so the combination is rejected outright.
+        if self.strategy == "fedprox" and self.dp_enabled:
+            raise ValueError("FedProx with Patient-level DP is not supported; use FedAvg for DP runs")
+        return self
 
     @classmethod
     def from_context(cls, context: Context) -> "RunSettings":
