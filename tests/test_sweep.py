@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from fedmed import sweep
+from fedmed.federation.launch import Overrides, run_config
 from fedmed.federation.settings import RunSettings
 
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
@@ -19,18 +20,10 @@ def test_every_configuration_and_seed_is_valid_and_has_its_own_results_file() ->
     for seed in (0, 1, 2):
         for overrides in sweep.configurations():
             settings = RunSettings.from_pyproject(PYPROJECT, **overrides, seed=seed)
-            files.add(sweep.expected_results_file(settings))
+            files.add(settings.results_path("federation"))
     assert len(files) == 30
 
 
 def test_run_config_quotes_strings_and_leaves_numbers_bare() -> None:
-    overrides: sweep.Overrides = {"split": "non-iid", "epsilon": 4.0, "seed": 2}
-    assert sweep.run_config(overrides) == 'split="non-iid" epsilon=4.0 seed=2'
-
-
-def test_expected_file_matches_the_servers_naming() -> None:
-    settings = RunSettings.from_pyproject(PYPROJECT, split="non-iid", strategy="fedprox", seed=1)
-    assert (
-        sweep.expected_results_file(settings).name
-        == "federation-bloodmnist-non-iid-fedprox-mu0.01-epsinf-seed1.json"
-    )
+    overrides: Overrides = {"split": "non-iid", "epsilon": 4.0, "seed": 2}
+    assert run_config(overrides) == 'split="non-iid" epsilon=4.0 seed=2'

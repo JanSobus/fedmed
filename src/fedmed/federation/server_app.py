@@ -1,7 +1,6 @@
 """The Server: coordinates the Rounds, evaluates the shared model and writes the results file."""
 
 from collections.abc import Callable
-from pathlib import Path
 from typing import TypedDict
 
 import torch
@@ -11,6 +10,7 @@ from flwr.serverapp import Grid, ServerApp
 from fedmed import results
 from fedmed.data import load
 from fedmed.energy import measure
+from fedmed.federation import records
 from fedmed.federation.communication import MeasuredFedAvg, MeasuredFedProx
 from fedmed.federation.settings import RunSettings
 from fedmed.model import Net
@@ -38,11 +38,10 @@ def main(grid: Grid, context: Context) -> None:
 
     # Loading the test set here also downloads the dataset once, before any
     # Hospital starts, so parallel Hospitals never race to download it.
-    test_loader = load(settings.dataset, "test").loader(512, shuffle=False)
+    test_loader = load(settings.dataset, "test").eval_loader()
     load(settings.dataset, "train")
 
-    config = {"kind": "federation", **{k: v for k, v in context.run_config.items() if k != "runs-dir"}}
-    run = results.RunResult(config=config)
+    run = results.RunResult(config=settings.results_config("federation"))
 
     # Within a Round, Flower runs Hospital training, then the Hospitals' evaluation, then
     # the Server's own evaluation. Per-Hospital numbers are collected along the way and
@@ -56,12 +55,12 @@ def main(grid: Grid, context: Context) -> None:
         weight = 0.0
         for reply in replies:
             m = reply.metric_records["metrics"]
-            hospital, n = str(m["hospital"]), float(m[weighting_key])  # pyright: ignore[reportArgumentType]
-            loss += float(m["train-loss"]) * n  # pyright: ignore[reportArgumentType]
+            hospital, n = str(records.integer(m, "hospital")), records.number(m, weighting_key)
+            loss += records.number(m, "train-loss") * n
             weight += n
             if "epsilon" in m:
-                hospital_epsilon[hospital] = float(m["epsilon"])  # pyright: ignore[reportArgumentType]
-                run.hospital_noise_multiplier[hospital] = float(m["noise-multiplier"])  # pyright: ignore[reportArgumentType]
+                hospital_epsilon[hospital] = records.number(m, "epsilon")
+                run.hospital_noise_multiplier[hospital] = records.number(m, "noise-multiplier")
         return MetricRecord({"train-loss": loss / max(weight, 1.0)})
 
     def collect_hospital_accuracy(replies: list[RecordDict], weighting_key: str) -> MetricRecord:
@@ -70,8 +69,8 @@ def main(grid: Grid, context: Context) -> None:
         weight = 0.0
         for reply in replies:
             m = reply.metric_records["metrics"]
-            acc, n = float(m["accuracy"]), float(m[weighting_key])  # pyright: ignore[reportArgumentType]
-            hospital_accuracy[str(m["hospital"])] = acc
+            acc, n = records.number(m, "accuracy"), records.number(m, weighting_key)
+            hospital_accuracy[str(records.integer(m, "hospital"))] = acc
             total += acc * n
             weight += n
         return MetricRecord({"accuracy": total / max(weight, 1.0)})
@@ -80,7 +79,7 @@ def main(grid: Grid, context: Context) -> None:
         model = Net()
         model.load_state_dict(arrays.to_torch_state_dict())
         ev = evaluate(model, test_loader)
-        traffic = strategy.meter.last_round  # this Round's training traffic (None before Round 1)
+        volume = strategy.meter.last_round  # this Round's training Communication volume (None before Round 1)
         strategy.meter.last_round = None
         run.rounds.append(
             results.RoundRecord(
@@ -90,8 +89,8 @@ def main(grid: Grid, context: Context) -> None:
                 class_accuracy={str(c): a for c, a in ev.class_accuracy.items()},
                 hospital_accuracy=dict(sorted(hospital_accuracy.items())),
                 hospital_epsilon=dict(sorted(hospital_epsilon.items())),
-                downlink_bytes=traffic.downlink if traffic else {},
-                uplink_bytes=traffic.uplink if traffic else {},
+                downlink_bytes=volume.downlink if volume else {},
+                uplink_bytes=volume.uplink if volume else {},
             )
         )
         hospital_accuracy.clear()
@@ -121,6 +120,6 @@ def main(grid: Grid, context: Context) -> None:
         )
     run.energy = measured.energy
 
-    path = Path(settings.runs_dir).expanduser().resolve() / f"{results.run_name(config)}.json"
+    path = settings.results_path("federation")
     results.write(run, path)
     print(f"Results written to {path}")

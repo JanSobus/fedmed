@@ -13,29 +13,30 @@ from fedmed.federation.settings import RunSettings
 
 def _run_baselines(args: argparse.Namespace) -> None:
     torch.set_num_threads(args.threads)
-    runs_dir: Path = args.runs_dir
     for split in args.splits:
         for seed in args.seeds:
-            settings = RunSettings.from_pyproject(args.config, split=split, seed=seed)
-            jobs: list[tuple[str, Callable[[], results.RunResult]]] = [
-                (
-                    results.run_name(baselines.centralized_config(settings)),
-                    lambda s=settings: baselines.centralized(s),
-                )
+            settings = RunSettings.from_pyproject(
+                args.config, split=split, seed=seed, runs_dir=str(args.runs_dir)
+            )
+            jobs: list[tuple[Path, Callable[[], results.RunResult]]] = [
+                (settings.results_path("centralized"), lambda s=settings: baselines.centralized(s))
             ]
             for h in range(settings.num_hospitals):
-                name = results.run_name(baselines.local_only_config(settings, h))
-                jobs.append((name, lambda s=settings, h=h: baselines.local_only(s, h)))
-            for name, job in jobs:
-                path = runs_dir / f"{name}.json"
+                jobs.append(
+                    (
+                        settings.results_path("local-only", h),
+                        lambda s=settings, h=h: baselines.local_only(s, h),
+                    )
+                )
+            for path, job in jobs:
                 if path.exists() and not args.force:
-                    print(f"skip  {name} (results file exists)")
+                    print(f"skip  {path.stem} (results file exists)")
                     continue
                 start = time.monotonic()
                 run = job()
                 results.write(run, path)
-                accuracy = run.rounds[-1].global_accuracy
-                print(f"done  {name}: Global accuracy {accuracy:.3f} ({time.monotonic() - start:.0f} s)")
+                accuracy = run.final.global_accuracy
+                print(f"done  {path.stem}: Global accuracy {accuracy:.3f} ({time.monotonic() - start:.0f} s)")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -62,6 +63,9 @@ def main(argv: list[str] | None = None) -> None:
     p = commands.add_parser("plots", help="regenerate the README figures from the results files")
     p.add_argument("--runs-dir", type=Path, default=Path("runs"))
     p.add_argument("--out", type=Path, default=Path("docs/figures"))
+    p.add_argument(
+        "--config", type=Path, default=Path("pyproject.toml"), help="where [tool.flwr.app.config] lives"
+    )
 
     args = parser.parse_args(argv)
     if args.command == "baselines":
@@ -69,5 +73,6 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "sweep":
         sweep.run(args.config, args.seeds, args.force)
     elif args.command == "plots":
-        for path in plots.plot_all(args.runs_dir, args.out):
+        settings = RunSettings.from_pyproject(args.config)
+        for path in plots.plot_all(args.runs_dir, args.out, settings):
             print(f"Wrote {path}")

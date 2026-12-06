@@ -4,14 +4,12 @@ Starts Flower's simulation engine (Ray), so it takes ~30 s. Marked `slow`; CI ru
 `pytest -m "not slow"`.
 """
 
-import os
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from fedmed import results
+from fedmed.federation.launch import flwr_run
 from fedmed.model import Net, count_parameters
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -19,30 +17,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.slow
 def test_tiny_federation_writes_a_results_file(tmp_path: Path) -> None:
-    flwr = shutil.which("flwr")
-    assert flwr is not None, "flwr CLI not found; run the tests with `uv run`"
-    run_config = (
-        f'dataset="synthetic" num-hospitals=2 num-rounds=3 epsilon=4.0 runs-dir="{tmp_path.as_posix()}"'
-    )
-    env = os.environ | {"PYTHONUTF8": "1", "FLWR_DISABLE_RUNTIME_DEPENDENCY_INSTALLATION": "1"}
-    completed = subprocess.run(
-        [
-            flwr,
-            "run",
-            ".",
-            "--stream",
-            "--run-config",
-            run_config,
-            "--federation-config",
-            "num-supernodes=2 client-resources-num-cpus=2",
-        ],
-        cwd=PROJECT_ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=600,
-        check=False,
-    )
+    overrides: dict[str, str | float] = {
+        "dataset": "synthetic",
+        "num-hospitals": 2,
+        "num-rounds": 3,
+        "epsilon": 4.0,
+        "runs-dir": tmp_path.as_posix(),
+    }
+    completed = flwr_run(PROJECT_ROOT, overrides, num_hospitals=2, threads_per_hospital=2, timeout=600)
     output = completed.stdout[-3000:] + completed.stderr[-3000:]
     assert completed.returncode == 0, output
 

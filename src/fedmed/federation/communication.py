@@ -12,6 +12,7 @@ The Server restores float32 before averaging, so the shared model and the Downli
 stay float32.
 """
 
+from abc import ABC
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Literal, override
@@ -20,7 +21,7 @@ import numpy as np
 import torch
 from flwr.app import Array, ArrayRecord, ConfigRecord, Message, MetricRecord, RecordDict
 from flwr.serverapp import Grid
-from flwr.serverapp.strategy import FedAvg, FedProx
+from flwr.serverapp.strategy import FedAvg, FedProx, Strategy
 
 type Precision = Literal["float32", "float16"]
 
@@ -47,19 +48,19 @@ def decompress(arrays: ArrayRecord) -> ArrayRecord:
 
 
 @dataclass
-class RoundTraffic:
+class RoundVolume:
     """Training payload bytes of one Round, keyed by Hospital id."""
 
     downlink: dict[str, int] = field(default_factory=lambda: {})
     uplink: dict[str, int] = field(default_factory=lambda: {})
 
 
-class TrafficMeter:
-    """Counts one strategy's training traffic and restores float32 updates before averaging."""
+class VolumeMeter:
+    """Counts one strategy's Communication volume and restores float32 updates before averaging."""
 
     def __init__(self) -> None:
-        self.last_round: RoundTraffic | None = None
-        """Traffic of the most recent training Round, read by the Server after aggregation."""
+        self.last_round: RoundVolume | None = None
+        """Communication volume of the most recent training Round, read by the Server after aggregation."""
         self._downlink_by_node: dict[int, int] = {}
 
     def outgoing(self, messages: Iterable[Message]) -> list[Message]:
@@ -68,60 +69,51 @@ class TrafficMeter:
         return sent
 
     def incoming(self, replies: Iterable[Message]) -> list[Message]:
-        traffic = RoundTraffic()
+        volume = RoundVolume()
         restored: list[Message] = []
         for reply in replies:
             if reply.has_content():
                 hospital = str(reply.content.metric_records["metrics"]["hospital"])
-                traffic.uplink[hospital] = payload_bytes(reply.content)
-                traffic.downlink[hospital] = self._downlink_by_node.get(reply.metadata.src_node_id, 0)
+                volume.uplink[hospital] = payload_bytes(reply.content)
+                volume.downlink[hospital] = self._downlink_by_node.get(reply.metadata.src_node_id, 0)
                 reply.content["arrays"] = decompress(reply.content.array_records["arrays"])
             restored.append(reply)
-        self.last_round = RoundTraffic(
-            dict(sorted(traffic.downlink.items())), dict(sorted(traffic.uplink.items()))
+        self.last_round = RoundVolume(
+            dict(sorted(volume.downlink.items())), dict(sorted(volume.uplink.items()))
         )
         return restored
 
 
-class _Metered:
-    """Gives a strategy its own TrafficMeter, created on first use."""
+class _Metered(Strategy, ABC):
+    """Passes a strategy's training messages through its own VolumeMeter.
 
-    _meter: TrafficMeter | None = None
+    Placed before FedAvg or FedProx in the bases, so `super()` reaches their training logic.
+    """
+
+    _meter: VolumeMeter | None = None
 
     @property
-    def meter(self) -> TrafficMeter:
+    def meter(self) -> VolumeMeter:
         if self._meter is None:
-            self._meter = TrafficMeter()
+            self._meter = VolumeMeter()
         return self._meter
+
+    @override
+    def configure_train(
+        self, server_round: int, arrays: ArrayRecord, config: ConfigRecord, grid: Grid
+    ) -> Iterable[Message]:
+        return self.meter.outgoing(super().configure_train(server_round, arrays, config, grid))
+
+    @override
+    def aggregate_train(
+        self, server_round: int, replies: Iterable[Message]
+    ) -> tuple[ArrayRecord | None, MetricRecord | None]:
+        return super().aggregate_train(server_round, self.meter.incoming(replies))
 
 
 class MeasuredFedAvg(_Metered, FedAvg):
-    """FedAvg whose training messages pass through a TrafficMeter."""
-
-    @override
-    def configure_train(
-        self, server_round: int, arrays: ArrayRecord, config: ConfigRecord, grid: Grid
-    ) -> Iterable[Message]:
-        return self.meter.outgoing(super().configure_train(server_round, arrays, config, grid))
-
-    @override
-    def aggregate_train(
-        self, server_round: int, replies: Iterable[Message]
-    ) -> tuple[ArrayRecord | None, MetricRecord | None]:
-        return super().aggregate_train(server_round, self.meter.incoming(replies))
+    """FedAvg with its Communication volume measured."""
 
 
 class MeasuredFedProx(_Metered, FedProx):
-    """FedProx whose training messages pass through a TrafficMeter."""
-
-    @override
-    def configure_train(
-        self, server_round: int, arrays: ArrayRecord, config: ConfigRecord, grid: Grid
-    ) -> Iterable[Message]:
-        return self.meter.outgoing(super().configure_train(server_round, arrays, config, grid))
-
-    @override
-    def aggregate_train(
-        self, server_round: int, replies: Iterable[Message]
-    ) -> tuple[ArrayRecord | None, MetricRecord | None]:
-        return super().aggregate_train(server_round, self.meter.incoming(replies))
+    """FedProx with its Communication volume measured."""

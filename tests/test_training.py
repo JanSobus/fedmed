@@ -6,7 +6,7 @@ from torch import nn
 
 from fedmed.data import ImageSet, load
 from fedmed.model import NUM_CLASSES, Net
-from fedmed.training import evaluate, sgd, train_epoch
+from fedmed.training import evaluate, sgd, stream_seed, train_epoch
 
 
 class _AlwaysPredicts(nn.Module):
@@ -48,3 +48,19 @@ def test_fedprox_needs_an_anchor() -> None:
     model = Net()
     with pytest.raises(ValueError, match="anchor"):
         train_epoch(model, load("synthetic", "train").loader(32, shuffle=True), sgd(model, 0.05, 0.9), 0.1)
+
+
+def test_stream_seeds_never_repeat_across_training_seeds() -> None:
+    # With `seed + round`, seed 1 in Round r reused seed 0's batches from Round r + 1.
+    seen: dict[int, tuple[int, int, int]] = {}
+    for seed in range(3):
+        for step in range(21):
+            for stream in (0, 1, 2, 3, 99):
+                value = stream_seed(seed, step, stream)
+                assert value not in seen, (seed, step, stream, seen.get(value))
+                seen[value] = (seed, step, stream)
+
+
+def test_stream_seed_rejects_steps_that_would_overlap() -> None:
+    with pytest.raises(ValueError, match="step and stream"):
+        stream_seed(0, 100)

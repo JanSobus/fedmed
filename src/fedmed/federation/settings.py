@@ -21,7 +21,10 @@ from pydantic import (
     model_validator,
 )
 
-from fedmed.data import DatasetName
+from fedmed import privacy, results
+from fedmed.data import DatasetName, HospitalData, hospital_data
+
+type RunKind = Literal["federation", "centralized", "local-only"]
 
 
 class RunSettings(BaseModel):
@@ -61,6 +64,44 @@ class RunSettings(BaseModel):
     @property
     def dp_enabled(self) -> bool:
         return math.isfinite(self.epsilon)
+
+    def hospital_data(self, hospital: int) -> HospitalData:
+        """What `hospital` holds under this run's Hospital split."""
+        return hospital_data(self.dataset, hospital, self.num_hospitals, self.split_seed, self.split_alpha)
+
+    def privacy_plan(self, num_images: int) -> privacy.PrivacyPlan:
+        """The DP-SGD settings a Hospital with `num_images` training images fixes before Round 1."""
+        return privacy.plan(self.epsilon, num_images, self.batch_size, self.num_rounds, self.local_epochs)
+
+    def results_config(self, kind: RunKind, hospital: int | None = None) -> dict[str, results.ConfigValue]:
+        """The configuration recorded in a run's results file, which also names the file.
+
+        A Federation run records every setting. A baseline records only the settings it
+        uses, with the number of epochs the Federation's Hospitals train for in total.
+        """
+        if kind == "federation":
+            return {"kind": kind, **self.model_dump(by_alias=True, exclude={"runs_dir"})}
+        config: dict[str, results.ConfigValue] = {
+            "kind": kind,
+            "dataset": self.dataset,
+            "split": self.split,
+            "alpha": self.alpha,
+            "split-seed": self.split_seed,
+            "seed": self.seed,
+            "num-hospitals": self.num_hospitals,
+            "epochs": self.num_rounds * self.local_epochs,
+            "batch-size": self.batch_size,
+            "learning-rate": self.learning_rate,
+            "momentum": self.momentum,
+        }
+        if hospital is not None:
+            config["hospital"] = hospital
+        return config
+
+    def results_path(self, kind: RunKind, hospital: int | None = None) -> Path:
+        """Where a run with these settings writes its results file."""
+        name = results.run_name(self.results_config(kind, hospital))
+        return Path(self.runs_dir).expanduser().resolve() / f"{name}.json"
 
     @model_validator(mode="after")
     def _fedprox_is_not_combined_with_dp(self) -> Self:

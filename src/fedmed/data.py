@@ -15,10 +15,26 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from fedmed.model import IMAGE_SIZE, IN_CHANNELS, NUM_CLASSES
 
-type DatasetName = Literal["bloodmnist", "synthetic"]
-type Split = Literal["train", "val", "test"]
+BLOOD_CELL_CLASSES = [
+    "basophil",
+    "eosinophil",
+    "erythroblast",
+    "immature granulocyte",
+    "lymphocyte",
+    "monocyte",
+    "neutrophil",
+    "platelet",
+]
+"""BloodMNIST's class names, in label order."""
 
-SYNTHETIC_SIZES: dict[Split, int] = {"train": 256, "val": 64, "test": 128}
+EVAL_BATCH_SIZE = 512
+"""Batch size for evaluation only; it has no effect on results, just on speed."""
+
+type DatasetName = Literal["bloodmnist", "synthetic"]
+type DatasetPart = Literal["train", "val", "test"]
+"""One of a dataset's official parts (not to be confused with the Hospital split)."""
+
+SYNTHETIC_SIZES: dict[DatasetPart, int] = {"train": 256, "val": 64, "test": 128}
 
 
 @dataclass(frozen=True)
@@ -46,17 +62,21 @@ class ImageSet:
             generator=generator,
         )
 
+    def eval_loader(self) -> DataLoader[tuple[torch.Tensor, ...]]:
+        """Unshuffled batches for evaluation."""
+        return self.loader(EVAL_BATCH_SIZE, shuffle=False)
 
-def load(name: DatasetName, split: Split) -> ImageSet:
-    """Load one split of a dataset. BloodMNIST is downloaded on first use."""
+
+def load(name: DatasetName, part: DatasetPart) -> ImageSet:
+    """Load one part of a dataset. BloodMNIST is downloaded on first use."""
     if name == "bloodmnist":
-        return _load_bloodmnist(split)
-    return _synthetic(split)
+        return _load_bloodmnist(part)
+    return _synthetic(part)
 
 
 @cache
-def _load_bloodmnist(split: Split) -> ImageSet:
-    ds = BloodMNIST(split=split, download=True, size=IMAGE_SIZE)
+def _load_bloodmnist(part: DatasetPart) -> ImageSet:
+    ds = BloodMNIST(split=part, download=True, size=IMAGE_SIZE)
     imgs = np.asarray(ds.imgs, dtype=np.float32) / 255.0  # (N, 28, 28, 3)
     images = torch.from_numpy((imgs - 0.5) / 0.5).permute(0, 3, 1, 2).contiguous()  # pyright: ignore[reportUnknownMemberType]
     labels = torch.from_numpy(np.asarray(ds.labels).reshape(-1).astype(np.int64))  # pyright: ignore[reportUnknownMemberType]
@@ -64,14 +84,14 @@ def _load_bloodmnist(split: Split) -> ImageSet:
 
 
 @cache
-def _synthetic(split: Split) -> ImageSet:
+def _synthetic(part: DatasetPart) -> ImageSet:
     """A tiny, learnable stand-in for BloodMNIST: each class has its own mean image."""
     gen = torch.Generator().manual_seed(1234)
     class_means = torch.randn(NUM_CLASSES, IN_CHANNELS, IMAGE_SIZE, IMAGE_SIZE, generator=gen)
-    split_gen = torch.Generator().manual_seed({"train": 0, "val": 1, "test": 2}[split])
-    n = SYNTHETIC_SIZES[split]
-    labels = torch.randint(0, NUM_CLASSES, (n,), generator=split_gen)
-    noise = torch.randn(n, IN_CHANNELS, IMAGE_SIZE, IMAGE_SIZE, generator=split_gen)
+    part_gen = torch.Generator().manual_seed({"train": 0, "val": 1, "test": 2}[part])
+    n = SYNTHETIC_SIZES[part]
+    labels = torch.randint(0, NUM_CLASSES, (n,), generator=part_gen)
+    noise = torch.randn(n, IN_CHANNELS, IMAGE_SIZE, IMAGE_SIZE, generator=part_gen)
     return ImageSet(class_means[labels] + noise, labels)
 
 

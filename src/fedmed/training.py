@@ -7,6 +7,18 @@ from torch import nn
 from torch.utils.data import DataLoader
 
 
+def stream_seed(seed: int, step: int, stream: int = 0) -> int:
+    """The seed for one Round (or epoch) of one random stream, e.g. one Hospital's training.
+
+    Distinct for every (training seed, step, stream) with step < 100 and stream < 100,
+    so two training seeds never share batch orders or DP noise. (`seed + step` would
+    give seed 1 in Round r the same batches as seed 0 in Round r + 1.)
+    """
+    if not (0 <= step < 100 and 0 <= stream < 100):
+        raise ValueError(f"step and stream must be in [0, 100), got {step} and {stream}")
+    return seed * 10_000 + step * 100 + stream
+
+
 @dataclass(frozen=True)
 class Evaluation:
     loss: float

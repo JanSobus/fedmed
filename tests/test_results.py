@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -102,3 +103,30 @@ def test_cumulative_volume_and_volume_to_reach_a_target() -> None:
     assert results.mb_to_reach(run, 0.5) == 2.0
     assert results.mb_to_reach(run, 0.9) == 4.0
     assert results.mb_to_reach(run, 0.95) is None
+
+
+def test_run_key_fills_baseline_defaults() -> None:
+    key = results.RunKey.of({"kind": "local-only", "split": "iid", "seed": 2, "hospital": 3})
+    assert key == results.RunKey(kind="local-only", split="iid", seed=2, hospital=3)
+    assert key.strategy is None
+    assert key.precision == "float32"
+    assert math.isinf(key.epsilon)
+
+
+def test_select_picks_one_configuration_across_seeds() -> None:
+    def run(**config: results.ConfigValue) -> results.RunResult:
+        return results.RunResult(config={"kind": "federation", "split": "non-iid", **config})
+
+    fedavg = [run(strategy="fedavg", seed=s, precision="float32", epsilon=math.inf) for s in (0, 1)]
+    others = [
+        run(strategy="fedavg", seed=0, precision="float16", epsilon=math.inf),
+        run(strategy="fedavg", seed=0, precision="float32", epsilon=4.0),
+        run(strategy="fedprox", seed=0, precision="float32", epsilon=math.inf),
+        results.RunResult(config={"kind": "centralized", "split": "non-iid", "seed": 0}),
+    ]
+    runs = fedavg + others
+    assert results.select(runs, strategy="fedavg") == fedavg
+    assert results.select(runs, strategy="fedavg", epsilon=4.0) == [others[1]]
+    assert results.select(runs, strategy="fedavg", precision="float16") == [others[0]]
+    assert results.select(runs, "centralized") == [others[3]]
+    assert results.select(runs, "centralized", "iid") == []

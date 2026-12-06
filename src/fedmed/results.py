@@ -1,5 +1,7 @@
 """The results file: one JSON document per run, validated when written and when read back."""
 
+import math
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, ClassVar, Self
 
@@ -46,6 +48,36 @@ class Energy(BaseModel):
         return self.cpu_kwh + self.ram_kwh
 
 
+@dataclass(frozen=True)
+class RunKey:
+    """The settings that tell runs apart, typed and with defaults filled in for baselines."""
+
+    kind: str
+    split: str
+    seed: int
+    strategy: str | None = None
+    """None for the baselines, which have no aggregation strategy."""
+    precision: str = "float32"
+    epsilon: float = math.inf
+    """inf when no Patient-level DP was used (always for the baselines)."""
+    hospital: int | None = None
+    """The Hospital a Local-only baseline belongs to; None otherwise."""
+
+    @classmethod
+    def of(cls, config: dict[str, ConfigValue]) -> "RunKey":
+        hospital = config.get("hospital")
+        strategy = config.get("strategy")
+        return cls(
+            kind=str(config["kind"]),
+            split=str(config["split"]),
+            seed=int(config.get("seed", 0)),
+            strategy=None if strategy is None else str(strategy),
+            precision=str(config.get("precision", "float32")),
+            epsilon=float(config.get("epsilon", math.inf)),
+            hospital=None if hospital is None else int(hospital),
+        )
+
+
 class RunResult(BaseModel):
     """Everything one run produced: how it was configured and what it measured."""
 
@@ -59,6 +91,15 @@ class RunResult(BaseModel):
     """DP-SGD noise multiplier each Hospital calibrated for its Privacy budget."""
     energy: Energy | None = None
     """Energy used from the start of training to the end of the last Round."""
+
+    @property
+    def key(self) -> RunKey:
+        return RunKey.of(self.config)
+
+    @property
+    def final(self) -> RoundRecord:
+        """The measurements after the last Round (or epoch)."""
+        return self.rounds[-1]
 
     @model_validator(mode="after")
     def _rounds_are_in_order(self) -> Self:
@@ -80,6 +121,25 @@ def read(path: Path) -> RunResult:
 
 def read_all(runs_dir: Path) -> list[RunResult]:
     return [read(p) for p in sorted(runs_dir.glob("*.json"))]
+
+
+def select(
+    runs: list[RunResult],
+    kind: str = "federation",
+    split: str = "non-iid",
+    *,
+    strategy: str | None = None,
+    precision: str = "float32",
+    epsilon: float = math.inf,
+) -> list[RunResult]:
+    """The runs of one configuration, across seeds (and Hospitals, for Local-only).
+
+    Defaults pick runs without DP or Update compression. Federation runs need a `strategy`.
+    """
+    wanted = (kind, split, strategy, precision, epsilon)
+    return [
+        r for r in runs if (r.key.kind, r.key.split, r.key.strategy, r.key.precision, r.key.epsilon) == wanted
+    ]
 
 
 def run_name(config: dict[str, ConfigValue]) -> str:
