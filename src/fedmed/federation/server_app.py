@@ -1,21 +1,24 @@
 """The Server: coordinates the Rounds, evaluates the shared model and writes the results file."""
 
+import logging
 from collections.abc import Callable
 from typing import TypedDict
 
 import torch
 from flwr.app import ArrayRecord, Context, MetricRecord, RecordDict
 from flwr.serverapp import Grid, ServerApp
+from flwr.serverapp.strategy import FedAvg, FedProx
 
-from fedmed import results
+from fedmed import logs, results
 from fedmed.data import load
 from fedmed.energy import measure
 from fedmed.federation import records
-from fedmed.federation.communication import MeasuredFedAvg, MeasuredFedProx
+from fedmed.federation.communication import Metered
 from fedmed.federation.settings import RunSettings
 from fedmed.model import Net
 from fedmed.training import evaluate
 
+logger = logging.getLogger(__name__)
 app = ServerApp()
 
 
@@ -33,6 +36,7 @@ class _StrategyArgs(TypedDict):
 
 @app.main()
 def main(grid: Grid, context: Context) -> None:
+    logs.configure(via_flower=True)
     settings = RunSettings.from_context(context)
     torch.manual_seed(settings.seed)  # pyright: ignore[reportUnknownMemberType]
 
@@ -106,10 +110,10 @@ def main(grid: Grid, context: Context) -> None:
         train_metrics_aggr_fn=collect_training_metrics,
         evaluate_metrics_aggr_fn=collect_hospital_accuracy,
     )
-    strategy = (
-        MeasuredFedProx(proximal_mu=settings.proximal_mu, **common)
+    strategy = Metered(
+        FedProx(proximal_mu=settings.proximal_mu, **common)
         if settings.strategy == "fedprox"
-        else MeasuredFedAvg(**common)
+        else FedAvg(**common)
     )
     with measure() as measured:
         strategy.start(
@@ -122,4 +126,4 @@ def main(grid: Grid, context: Context) -> None:
 
     path = settings.results_path("federation")
     results.write(run, path)
-    print(f"Results written to {path}")
+    logger.info("Results written to %s", path)

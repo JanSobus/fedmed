@@ -205,6 +205,7 @@ src/fedmed/
   sweep.py          the experiment grid
   plots.py          figures
   tables.py         the README's markdown tables
+  logs.py           logging setup (CLI to stderr; the Server through Flower's log stream)
   cli.py            fedmed baselines | sweep | plots
 docs/adr/           architecture decision records
 docs/figures/       generated figures and tables

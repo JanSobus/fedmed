@@ -12,7 +12,6 @@ The Server restores float32 before averaging, so the shared model and the Downli
 stay float32.
 """
 
-from abc import ABC
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Literal, override
@@ -21,7 +20,7 @@ import numpy as np
 import torch
 from flwr.app import Array, ArrayRecord, ConfigRecord, Message, MetricRecord, RecordDict
 from flwr.serverapp import Grid
-from flwr.serverapp.strategy import FedAvg, FedProx, Strategy
+from flwr.serverapp.strategy import Strategy
 
 type Precision = Literal["float32", "float16"]
 
@@ -84,36 +83,39 @@ class VolumeMeter:
         return restored
 
 
-class _Metered(Strategy, ABC):
-    """Passes a strategy's training messages through its own VolumeMeter.
+class Metered(Strategy):
+    """Wraps a strategy so its training messages pass through a VolumeMeter.
 
-    Placed before FedAvg or FedProx in the bases, so `super()` reaches their training logic.
+    Every decision (which Hospitals train, how updates are averaged, evaluation) stays
+    with the wrapped strategy; this class only measures and decompresses on the way.
     """
 
-    _meter: VolumeMeter | None = None
-
-    @property
-    def meter(self) -> VolumeMeter:
-        if self._meter is None:
-            self._meter = VolumeMeter()
-        return self._meter
+    def __init__(self, inner: Strategy) -> None:
+        self.inner: Strategy = inner
+        self.meter: VolumeMeter = VolumeMeter()
 
     @override
     def configure_train(
         self, server_round: int, arrays: ArrayRecord, config: ConfigRecord, grid: Grid
     ) -> Iterable[Message]:
-        return self.meter.outgoing(super().configure_train(server_round, arrays, config, grid))
+        return self.meter.outgoing(self.inner.configure_train(server_round, arrays, config, grid))
 
     @override
     def aggregate_train(
         self, server_round: int, replies: Iterable[Message]
     ) -> tuple[ArrayRecord | None, MetricRecord | None]:
-        return super().aggregate_train(server_round, self.meter.incoming(replies))
+        return self.inner.aggregate_train(server_round, self.meter.incoming(replies))
 
+    @override
+    def configure_evaluate(
+        self, server_round: int, arrays: ArrayRecord, config: ConfigRecord, grid: Grid
+    ) -> Iterable[Message]:
+        return self.inner.configure_evaluate(server_round, arrays, config, grid)
 
-class MeasuredFedAvg(_Metered, FedAvg):
-    """FedAvg with its Communication volume measured."""
+    @override
+    def aggregate_evaluate(self, server_round: int, replies: Iterable[Message]) -> MetricRecord | None:
+        return self.inner.aggregate_evaluate(server_round, replies)
 
-
-class MeasuredFedProx(_Metered, FedProx):
-    """FedProx with its Communication volume measured."""
+    @override
+    def summary(self) -> None:
+        self.inner.summary()

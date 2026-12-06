@@ -68,9 +68,10 @@ ignore = ["PLR0913", "PLR2004"]
 [tool.basedpyright]
 include = ["src", "tests"]
 pythonVersion = "3.12"
-typeCheckingMode = "recommended"
-# PyTorch, Flower and Opacus are only partially typed: their tensors and records
-# surface as Any, so these two rules would flag nearly every line of ML code.
+# Every rule, as an error. Two are off: PyTorch, Flower, Opacus and matplotlib are only
+# partially typed, so their values surface as Any and most calls return unused handles;
+# enabled, these two rules give about 190 findings, nearly all in plotting and torch code.
+typeCheckingMode = "all"
 reportAny = false
 reportUnusedCallResult = false
 

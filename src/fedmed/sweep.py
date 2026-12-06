@@ -5,12 +5,15 @@ sweep only launches runs and skips those whose results file already exists. That
 makes an interrupted sweep resumable by running it again.
 """
 
+import logging
 import time
 from pathlib import Path
 
 from fedmed import results
 from fedmed.federation.launch import Overrides, flwr_run
 from fedmed.federation.settings import RunSettings
+
+logger = logging.getLogger(__name__)
 
 EPSILONS = (1.0, 2.0, 4.0, 8.0)
 
@@ -34,14 +37,15 @@ def run(pyproject: Path, seeds: list[int], force: bool) -> None:
         path = settings.results_path("federation")
         prefix = f"[{i}/{len(jobs)}] {path.stem}"
         if path.exists() and not force:
-            print(f"{prefix}: skip (results file exists)")
+            logger.info("%s: skip (results file exists)", prefix)
             continue
         start = time.monotonic()
         completed = flwr_run(
             pyproject.parent, overrides, settings.num_hospitals, settings.threads_per_hospital
         )
         if completed.returncode != 0 or not path.exists():
-            print(completed.stdout[-2000:] + completed.stderr[-2000:])
+            output = completed.stdout[-2000:] + completed.stderr[-2000:]
+            logger.error("%s: flwr run output\n%s", prefix, output)
             raise SystemExit(f"{prefix}: failed (exit code {completed.returncode})")
         accuracy = results.read(path).final.global_accuracy
-        print(f"{prefix}: Global accuracy {accuracy:.3f} ({time.monotonic() - start:.0f} s)")
+        logger.info("%s: Global accuracy %.3f (%.0f s)", prefix, accuracy, time.monotonic() - start)

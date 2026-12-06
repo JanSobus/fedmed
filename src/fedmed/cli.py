@@ -1,14 +1,17 @@
 """Command-line entry points: `fedmed baselines`, `fedmed sweep` and `fedmed plots`."""
 
 import argparse
+import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
 
 import torch
 
-from fedmed import baselines, plots, results, sweep
+from fedmed import baselines, logs, plots, results, sweep
 from fedmed.federation.settings import RunSettings
+
+logger = logging.getLogger(__name__)
 
 
 def _run_baselines(args: argparse.Namespace) -> None:
@@ -30,13 +33,15 @@ def _run_baselines(args: argparse.Namespace) -> None:
                 )
             for path, job in jobs:
                 if path.exists() and not args.force:
-                    print(f"skip  {path.stem} (results file exists)")
+                    logger.info("skip %s (results file exists)", path.stem)
                     continue
                 start = time.monotonic()
                 run = job()
                 results.write(run, path)
                 accuracy = run.final.global_accuracy
-                print(f"done  {path.stem}: Global accuracy {accuracy:.3f} ({time.monotonic() - start:.0f} s)")
+                logger.info(
+                    "done %s: Global accuracy %.3f (%.0f s)", path.stem, accuracy, time.monotonic() - start
+                )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -68,6 +73,7 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     args = parser.parse_args(argv)
+    logs.configure()
     if args.command == "baselines":
         _run_baselines(args)
     elif args.command == "sweep":
@@ -75,4 +81,4 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "plots":
         settings = RunSettings.from_pyproject(args.config)
         for path in plots.plot_all(args.runs_dir, args.out, settings):
-            print(f"Wrote {path}")
+            logger.info("wrote %s", path)
