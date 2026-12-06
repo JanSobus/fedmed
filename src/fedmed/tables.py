@@ -142,8 +142,9 @@ def write_summary_table(runs: list[RunResult], out: Path) -> Path | None:
         mb = f"{np.mean(sent):.1f}" if sent else "n/a"
         wh_values = _wh(row)
         wh = f"{np.mean(wh_values):.2f}" if wh_values else "n/a"
+        n = len(row.energy_groups[0])
         label = (
-            f"Local-only ({len(row.energy_groups[0])} models per seed; Wh for all)"
+            f"Local-only ({n} Hospitals' own models; Wh for all {n})"
             if row.label == "Local-only"
             else row.label
         )
