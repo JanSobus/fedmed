@@ -567,6 +567,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
+    { name = "typer" },
 ]
 
 [package.dev-dependencies]
@@ -585,6 +586,7 @@ requires-dist = [
     { name = "opacus", specifier = ">=1.6.0" },
     { name = "pydantic", specifier = ">=2.14" },
     { name = "torch", specifier = ">=2.15.0", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "typer", specifier = ">=0.20" },
 ]
 
 [package.metadata.requires-dev]

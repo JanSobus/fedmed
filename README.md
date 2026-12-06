@@ -126,7 +126,7 @@ uv run fedmed sweep       # every Federation configuration, 3 seeds (~39 min)
 uv run fedmed plots       # all figures and tables in docs/figures/ from runs/*.json
 ```
 
-Each run writes one validated JSON results file to `runs/`. `fedmed sweep` skips runs whose results file already exists, so an interrupted sweep resumes where it stopped. Close other programs first if the energy numbers matter: the CPU meter counts the whole machine.
+`uv run fedmed <command> --help` lists each command's options; repeat an option for several values, e.g. `fedmed sweep --seed 0 --seed 1`. Each run writes one validated JSON results file to `runs/`. `fedmed sweep` skips runs whose results file already exists, so an interrupted sweep resumes where it stopped. Close other programs first if the energy numbers matter: the CPU meter counts the whole machine.
 
 A single Federation run with Flower directly (any setting in `[tool.flwr.app.config]` in `pyproject.toml` can be overridden):
 

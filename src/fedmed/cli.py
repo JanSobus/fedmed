@@ -1,25 +1,91 @@
 """Command-line entry points: `fedmed baselines`, `fedmed sweep` and `fedmed plots`."""
 
-import argparse
 import logging
 import time
 from collections.abc import Callable
+from enum import StrEnum
 from pathlib import Path
+from typing import Annotated
 
 import torch
+import typer
+from typer.models import OptionInfo
 
 from fedmed import baselines, logs, plots, results, sweep
 from fedmed.federation.settings import RunSettings
 
 logger = logging.getLogger(__name__)
 
+app = typer.Typer(help=__doc__, no_args_is_help=True, add_completion=False)
 
-def _run_baselines(args: argparse.Namespace) -> None:
-    torch.set_num_threads(args.threads)
-    for split in args.splits:
-        for seed in args.seeds:
+
+class Split(StrEnum):
+    NON_IID = "non-iid"
+    IID = "iid"
+
+
+def option(
+    *param_decls: str, help: str, default: Callable[[], object] | None = None, shown: str = ""
+) -> OptionInfo:
+    """`typer.Option`, typed: its overloads mention click's partly untyped ParamType.
+
+    `default` is a factory, so no parameter needs a call or a mutable value as its
+    default; `shown` is what the help prints for it.
+    """
+    info: OptionInfo = typer.Option(  # pyright: ignore[reportUnknownMemberType]
+        *param_decls, help=help, default_factory=default, show_default=shown or True
+    )
+    return info
+
+
+Seeds = Annotated[
+    list[int],
+    option("--seed", help="training seed; repeat for several", default=lambda: [0, 1, 2], shown="0 1 2"),
+]
+Force = Annotated[bool, option(help="redo runs whose results file already exists")]
+RunsDir = Annotated[
+    Path, option(help="folder of the results files", default=lambda: Path("runs"), shown="runs")
+]
+Config = Annotated[
+    Path,
+    option(
+        help=r"the pyproject.toml whose \[tool.flwr.app.config] holds the run settings",
+        default=lambda: Path("pyproject.toml"),
+        shown="pyproject.toml",
+    ),
+]
+
+
+@app.callback()
+def _setup() -> None:
+    logs.configure()
+
+
+@app.command("baselines")
+def run_baselines(
+    *,
+    split: Annotated[
+        list[Split],
+        option(
+            help="Hospital split; repeat for several",
+            default=lambda: [Split.NON_IID, Split.IID],
+            shown="non-iid iid",
+        ),
+    ],
+    seed: Seeds,
+    runs_dir: RunsDir,
+    config: Config,
+    threads: Annotated[
+        int, option(help="PyTorch CPU threads", default=torch.get_num_threads, shown="all cores")
+    ],
+    force: Force = False,
+) -> None:
+    """Train the Centralized and Local-only baselines."""
+    torch.set_num_threads(threads)
+    for one_split in split:
+        for one_seed in seed:
             settings = RunSettings.from_pyproject(
-                args.config, split=split, seed=seed, runs_dir=str(args.runs_dir)
+                config, split=one_split.value, seed=one_seed, runs_dir=str(runs_dir)
             )
             jobs: list[tuple[Path, Callable[[], results.RunResult]]] = [
                 (settings.results_path("centralized"), lambda s=settings: baselines.centralized(s))
@@ -32,7 +98,7 @@ def _run_baselines(args: argparse.Namespace) -> None:
                     )
                 )
             for path, job in jobs:
-                if path.exists() and not args.force:
+                if path.exists() and not force:
                     logger.info("skip %s (results file exists)", path.stem)
                     continue
                 start = time.monotonic()
@@ -44,41 +110,31 @@ def _run_baselines(args: argparse.Namespace) -> None:
                 )
 
 
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="fedmed", description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
+@app.command("sweep")
+def run_sweep(*, seed: Seeds, config: Config, force: Force = False) -> None:
+    """Run every Federation configuration x seed with `flwr run`."""
+    sweep.run(config, seed, force)
 
-    b = commands.add_parser("baselines", help="train the Centralized and Local-only baselines")
-    b.add_argument("--splits", nargs="+", default=["non-iid", "iid"], choices=["non-iid", "iid"])
-    b.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
-    b.add_argument("--runs-dir", type=Path, default=Path("runs"))
-    b.add_argument(
-        "--config", type=Path, default=Path("pyproject.toml"), help="where [tool.flwr.app.config] lives"
-    )
-    b.add_argument("--threads", type=int, default=torch.get_num_threads())
-    b.add_argument("--force", action="store_true", help="retrain even if the results file exists")
 
-    s = commands.add_parser("sweep", help="run every Federation configuration x seed with `flwr run`")
-    s.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
-    s.add_argument(
-        "--config", type=Path, default=Path("pyproject.toml"), help="the Flower app's pyproject.toml"
-    )
-    s.add_argument("--force", action="store_true", help="rerun even if the results file exists")
+@app.command("plots")
+def run_plots(
+    *,
+    runs_dir: RunsDir,
+    out: Annotated[
+        Path,
+        option(
+            help="folder for the figures and tables",
+            default=lambda: Path("docs/figures"),
+            shown="docs/figures",
+        ),
+    ],
+    config: Config,
+) -> None:
+    """Regenerate the README figures and tables from the results files."""
+    settings = RunSettings.from_pyproject(config)
+    for path in plots.plot_all(runs_dir, out, settings):
+        logger.info("wrote %s", path)
 
-    p = commands.add_parser("plots", help="regenerate the README figures from the results files")
-    p.add_argument("--runs-dir", type=Path, default=Path("runs"))
-    p.add_argument("--out", type=Path, default=Path("docs/figures"))
-    p.add_argument(
-        "--config", type=Path, default=Path("pyproject.toml"), help="where [tool.flwr.app.config] lives"
-    )
 
-    args = parser.parse_args(argv)
-    logs.configure()
-    if args.command == "baselines":
-        _run_baselines(args)
-    elif args.command == "sweep":
-        sweep.run(args.config, args.seeds, args.force)
-    elif args.command == "plots":
-        settings = RunSettings.from_pyproject(args.config)
-        for path in plots.plot_all(args.runs_dir, args.out, settings):
-            logger.info("wrote %s", path)
+def main() -> None:
+    app()
