@@ -22,9 +22,29 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 from fedmed import tables
-from fedmed.data import BLOOD_CELL_CLASSES, DatasetName, load, split_hospitals
+from fedmed.data import (
+    BLOOD_CELL_CLASSES,
+    DATASET_LABELS,
+    HOLDOUT_FRACTION,
+    DatasetName,
+    load,
+    split_hospitals,
+)
+from fedmed.energy import describe_cpu_method
 from fedmed.federation.settings import RunSettings
-from fedmed.results import RunResult, cumulative_mb, mb_to_reach, read_all, select
+from fedmed.results import (
+    SPLIT_LABELS,
+    SPLITS,
+    STRATEGY_LABELS,
+    Precision,
+    RunKind,
+    RunResult,
+    Split,
+    cumulative_mb,
+    mb_to_reach,
+    read_all,
+    select,
+)
 
 CATEGORICAL = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 TEXT_PRIMARY = "#1f1f1f"
@@ -43,15 +63,12 @@ COLOR = {
 }
 """One colour per series, the same in every figure."""
 
-SPLITS = ("non-iid", "iid")
-SPLIT_NAMES = {"non-iid": "Non-IID", "iid": "IID"}
-
 
 def hospital_name(hospital: int) -> str:
     return f"Hospital {chr(ord('A') + hospital)}"
 
 
-def split_title(split: str, alpha: float) -> str:
+def split_title(split: Split, alpha: float) -> str:
     return f"Non-IID (Dirichlet α = {alpha:g})" if split == "non-iid" else "IID (control)"  # noqa: RUF001
 
 
@@ -62,8 +79,7 @@ def _alpha(runs: list[RunResult]) -> float:
 
 def _save(fig: Figure, out: Path, name: str) -> Path:
     fig.tight_layout()
-    out.mkdir(parents=True, exist_ok=True)
-    path = out / name
+    path = tables.output_path(out, name)
     fig.savefig(path)
     plt.close(fig)
     return path
@@ -112,9 +128,9 @@ def plot_hospital_split(out: Path, settings: RunSettings) -> Path:
     panels = [
         (
             split_title("non-iid", settings.alpha),
-            class_counts("bloodmnist", n, settings.split_seed, settings.alpha),
+            class_counts(settings.dataset, n, settings.split_seed, settings.alpha),
         ),
-        (split_title("iid", settings.alpha), class_counts("bloodmnist", n, settings.split_seed, None)),
+        (split_title("iid", settings.alpha), class_counts(settings.dataset, n, settings.split_seed, None)),
     ]
     fig, axes = plt.subplots(1, 2, figsize=(9, 3.8), sharey=True)
     x = np.arange(n)
@@ -145,33 +161,44 @@ def plot_hospital_split(out: Path, settings: RunSettings) -> Path:
             )
         ax.set_xticks(x, [hospital_name(h) for h in range(n)])
         ax.set_title(title, loc="left")
-    axes[0].set_ylabel("Training images (before 20% hold-out)")
+    axes[0].set_ylabel(f"Training images (before {HOLDOUT_FRACTION:.0%} hold-out)")
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(
         handles[::-1], labels[::-1], loc="center left", bbox_to_anchor=(1.0, 0.5), title="Blood-cell class"
     )
-    fig.suptitle(f"How BloodMNIST is split across the {n} Hospitals", x=0.02, ha="left", fontsize=11)
+    fig.suptitle(
+        f"How {DATASET_LABELS[settings.dataset]} is split across the {n} Hospitals",
+        x=0.02,
+        ha="left",
+        fontsize=11,
+    )
     return _save(fig, out, "hospital-split.png")
 
 
-def _baselines(runs: list[RunResult], split: str) -> dict[str, float]:
+def _baselines(runs: list[RunResult], split: Split) -> dict[RunKind, float]:
     """Mean final Global accuracy of each baseline present for `split`."""
-    found = {kind: select(runs, kind, split) for kind in ("centralized", "local-only")}
+    kinds: tuple[RunKind, ...] = ("centralized", "local-only")
+    found: dict[RunKind, list[RunResult]] = {kind: select(runs, kind, split) for kind in kinds}
     return {kind: float(np.mean([r.final.global_accuracy for r in rs])) for kind, rs in found.items() if rs}
 
 
-def _baseline_lines(ax: Axes, runs: list[RunResult], split: str) -> None:
-    """Dashed reference lines, labelled at the right: Centralized above its line, Local-only below."""
+def _baseline_lines(ax: Axes, runs: list[RunResult], split: Split, centralized_at_left: bool = False) -> None:
+    """Dashed reference lines for the baselines: Centralized labelled above its line, Local-only below.
+
+    Labels sit at the right edge; `centralized_at_left` moves Centralized's to the left
+    edge, for figures whose curve ends near it.
+    """
     for kind, acc in _baselines(runs, split).items():
         ax.axhline(acc, color=TEXT_SECONDARY, linewidth=1, linestyle="--")
         above = kind == "centralized"
+        left = above and centralized_at_left
         ax.annotate(
             f"{kind} ({acc:.2f})",
-            (1, acc),
+            (0 if left else 1, acc),
             xycoords=("axes fraction", "data"),
-            xytext=(-2, 3 if above else -3),
+            xytext=(2 if left else -2, 3 if above else -3),
             textcoords="offset points",
-            ha="right",
+            ha="left" if left else "right",
             va="bottom" if above else "top",
             color=TEXT_SECONDARY,
             fontsize=8,
@@ -180,11 +207,11 @@ def _baseline_lines(ax: Axes, runs: list[RunResult], split: str) -> None:
 
 def plot_privacy_accuracy(runs: list[RunResult], out: Path) -> Path | None:
     """Global accuracy against the Privacy budget (mean +/- std over seeds), Non-IID FedAvg."""
-    by_epsilon: dict[float, list[float]] = defaultdict(list)
-    for run in runs:
-        k = run.key
-        if (k.kind, k.split, k.strategy, k.precision) == ("federation", "non-iid", "fedavg", "float32"):
-            by_epsilon[k.epsilon].append(run.final.global_accuracy)
+    by_epsilon: dict[float, list[float]] = {}
+    for epsilon in {r.key.epsilon for r in runs}:
+        chosen = select(runs, "federation", "non-iid", strategy="fedavg", epsilon=epsilon)
+        if chosen:
+            by_epsilon[epsilon] = [r.final.global_accuracy for r in chosen]
     finite = sorted(e for e in by_epsilon if math.isfinite(e))
     if not finite:
         return None
@@ -234,22 +261,8 @@ def plot_privacy_accuracy(runs: list[RunResult], out: Path) -> Path | None:
             color=TEXT_SECONDARY,
             fontsize=8,
         )
-    # Centralized (upper bound) is labelled above its line at the left; Local-only (lower
-    # bound) below its line at the right, where the curve has already risen away from it.
-    label_at = {"centralized": (ticks[0], 3, "left", "bottom"), "local-only": (ticks[-1], -3, "right", "top")}
-    for kind, acc in _baselines(runs, "non-iid").items():
-        ax.axhline(acc, color=TEXT_SECONDARY, linewidth=1, linestyle="--")
-        x, dy, ha, va = label_at[kind]
-        ax.annotate(
-            f"{kind} baseline ({acc:.2f})",
-            (x, acc),
-            xytext=(0, dy),
-            textcoords="offset points",
-            ha=ha,
-            va=va,
-            color=TEXT_SECONDARY,
-            fontsize=8,
-        )
+    # Centralized is labelled at the left; at the right the curve has already risen away from Local-only.
+    _baseline_lines(ax, runs, "non-iid", centralized_at_left=True)
     ax.set_xticks(ticks, labels)
     ax.set_xlabel("Privacy budget ε per Hospital (δ = 1e-5)")
     ax.set_ylabel("Global accuracy after the final Round")
@@ -259,9 +272,6 @@ def plot_privacy_accuracy(runs: list[RunResult], out: Path) -> Path | None:
         f"Privacy vs accuracy: Non-IID FedAvg, Patient-level DP ({seeds} seeds, mean ± std)", loc="left"
     )
     return _save(fig, out, "privacy-accuracy.png")
-
-
-STRATEGY_LABELS = {"fedavg": "FedAvg", "fedprox": "FedProx"}
 
 
 def plot_convergence(runs: list[RunResult], out: Path) -> Path | None:
@@ -291,7 +301,10 @@ def plot_convergence(runs: list[RunResult], out: Path) -> Path | None:
         ax.set_title(split_title(split, alpha), loc="left")
         ax.set_xlabel("Round")
         ax.set_xlim(0, None)
-        ax.set_xticks([0, 5, 10, 15, 20])
+        last_round = max(
+            (r.final.round for r in select(runs, "federation", split, strategy="fedavg")), default=0
+        )
+        ax.set_xticks(range(0, last_round + 1, 5))
         ax.legend(loc="lower center")
     axes[0].set_ylabel("Global accuracy")
     axes[0].set_ylim(0.4, 1.0)
@@ -334,10 +347,12 @@ def _grouped_bars(
     ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=len(series), fontsize=8, borderaxespad=0.3)
 
 
-def plot_class_accuracy(runs: list[RunResult], out: Path, split: str = "non-iid") -> Path | None:
+def plot_class_accuracy(runs: list[RunResult], out: Path, split: Split = "non-iid") -> Path | None:
     """Recall per blood-cell class on the official test set: baselines vs FedAvg vs FedProx (no DP)."""
+    local = select(runs, "local-only", split)
+    hospitals = len({r.key.hospital for r in local})
     chosen: list[tuple[str, str, list[RunResult]]] = [
-        ("Local-only (mean of 4 models)", "Local-only", select(runs, "local-only", split)),
+        (f"Local-only (mean of {hospitals} models)", "Local-only", local),
         ("Centralized", "Centralized", select(runs, "centralized", split)),
         ("FedAvg", "FedAvg", select(runs, "federation", split, strategy="fedavg")),
         ("FedProx", "FedProx", select(runs, "federation", split, strategy="fedprox")),
@@ -362,7 +377,7 @@ def plot_class_accuracy(runs: list[RunResult], out: Path, split: str = "non-iid"
     classes = [name.replace(" ", "\n") for name in BLOOD_CELL_CLASSES]
     _grouped_bars(ax, classes, series, "Recall on the official test set", value_size=6.5)
     fig.suptitle(
-        f"Per-class accuracy, {SPLIT_NAMES[split]}, no DP: monocytes held by one Hospital are averaged away",
+        f"Per-class accuracy, {SPLIT_LABELS[split]}, no DP: monocytes held by one Hospital are averaged away",
         x=0.02,
         ha="left",
         fontsize=11,
@@ -370,13 +385,13 @@ def plot_class_accuracy(runs: list[RunResult], out: Path, split: str = "non-iid"
     return _save(fig, out, "class-accuracy.png")
 
 
-TARGET_ACCURACY = {"non-iid": 0.80, "iid": 0.85}
+TARGET_ACCURACY: dict[Split, float] = {"non-iid": 0.80, "iid": 0.85}
 """Global accuracy at which "MB to reach the target" is read off, per split."""
 
 
 def plot_communication(runs: list[RunResult], out: Path) -> Path | None:
     """Global accuracy against cumulative Communication volume, FedAvg float32 vs float16 (no DP), seed 0."""
-    precisions = [
+    precisions: list[tuple[Precision, str, str]] = [
         ("float32", "FedAvg", "float32 updates"),
         ("float16", "float16", "float16 updates (Update compression)"),
     ]
@@ -443,6 +458,9 @@ def plot_energy(runs: list[RunResult], out: Path) -> Path | None:
     rows = tables.energy_by_configuration(runs)
     if not rows:
         return None
+    measured = [r for r in runs if r.energy]
+    methods = sorted({describe_cpu_method(r.energy.cpu_method) for r in measured if r.energy})
+    cpu_method = "; ".join(methods)
     _style()
     fig, ax = plt.subplots(figsize=(7.5, 0.42 * len(rows) + 1.3))
     y = np.arange(len(rows))[::-1]
@@ -455,7 +473,7 @@ def plot_energy(runs: list[RunResult], out: Path) -> Path | None:
         color=CATEGORICAL[0],
         edgecolor="white",
         linewidth=2,
-        label="CPU (measured, Windows energy meter)",
+        label=f"CPU ({cpu_method})",
     )
     ax.barh(
         y,
@@ -478,7 +496,7 @@ def plot_energy(runs: list[RunResult], out: Path) -> Path | None:
             fontsize=8,
         )
     ax.set_yticks(y, [r[0] for r in rows])
-    ax.set_xlabel("Energy per run (Wh), Non-IID split, 20 Rounds or epochs")
+    ax.set_xlabel(f"Energy per run (Wh), Non-IID split, {tables.rounds_label(measured)} or epochs")
     ax.set_xlim(0, float((cpu + ram).max()) * 1.15)
     ax.grid(axis="x", color=GRID)
     ax.grid(axis="y", visible=False)

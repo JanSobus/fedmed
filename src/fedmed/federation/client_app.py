@@ -81,7 +81,7 @@ def train(msg: Message, context: Context) -> Message:
 
     if accountant is not None:
         context.state[ACCOUNTANT_STATE] = ConfigRecord({"steps": privacy.steps_taken(accountant)})
-        metrics["epsilon"] = privacy.epsilon_spent(accountant)
+        metrics["budget-spent"] = privacy.epsilon_spent(accountant)
 
     # `model` shares its parameters with the DP wrapper, so its state_dict has the trained weights.
     update = compress(model.state_dict(), settings.precision)

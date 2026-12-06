@@ -51,6 +51,8 @@ def measure() -> Generator[EnergyMeasurement]:
     finally:
         tracker.stop()
         data = tracker.final_emissions_data
+        # CodeCarbon has no public accessor for the hardware it detected and how it read
+        # each part's power; `_conf["hardware"]` is where its own log line comes from.
         hardware = cast(list[str], tracker._conf.get("hardware", []))  # pyright: ignore[reportPrivateUsage]
         measurement.energy = Energy(
             cpu_kwh=data.cpu_energy,
@@ -70,3 +72,12 @@ def carbon_intensity() -> dict[str, float]:
 def co2_grams(kwh: float) -> dict[str, float]:
     """CO2-eq in grams the given energy would emit on each country's grid."""
     return {code: kwh * g_per_kwh for code, g_per_kwh in carbon_intensity().items()}
+
+
+def describe_cpu_method(method: str) -> str:
+    """How CPU energy was obtained, for a figure legend, from CodeCarbon's hardware string."""
+    if method == "CPU(Windows Emi)":
+        return "measured, Windows energy meter"
+    if "RAPL" in method:
+        return "measured, Intel RAPL"
+    return f"estimated, {method}"

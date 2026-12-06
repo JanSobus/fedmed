@@ -14,7 +14,7 @@ stay float32.
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Literal, override
+from typing import override
 
 import numpy as np
 import torch
@@ -22,7 +22,8 @@ from flwr.app import Array, ArrayRecord, ConfigRecord, Message, MetricRecord, Re
 from flwr.serverapp import Grid
 from flwr.serverapp.strategy import Strategy
 
-type Precision = Literal["float32", "float16"]
+from fedmed.federation import records
+from fedmed.results import Precision
 
 
 def payload_bytes(content: RecordDict) -> int:
@@ -58,8 +59,7 @@ class VolumeMeter:
     """Counts one strategy's Communication volume and restores float32 updates before averaging."""
 
     def __init__(self) -> None:
-        self.last_round: RoundVolume | None = None
-        """Communication volume of the most recent training Round, read by the Server after aggregation."""
+        self._last_round: RoundVolume | None = None
         self._downlink_by_node: dict[int, int] = {}
 
     def outgoing(self, messages: Iterable[Message]) -> list[Message]:
@@ -72,15 +72,20 @@ class VolumeMeter:
         restored: list[Message] = []
         for reply in replies:
             if reply.has_content():
-                hospital = str(reply.content.metric_records["metrics"]["hospital"])
+                hospital = str(records.integer(reply.content.metric_records["metrics"], "hospital"))
                 volume.uplink[hospital] = payload_bytes(reply.content)
                 volume.downlink[hospital] = self._downlink_by_node.get(reply.metadata.src_node_id, 0)
                 reply.content["arrays"] = decompress(reply.content.array_records["arrays"])
             restored.append(reply)
-        self.last_round = RoundVolume(
+        self._last_round = RoundVolume(
             dict(sorted(volume.downlink.items())), dict(sorted(volume.uplink.items()))
         )
         return restored
+
+    def take_last_round(self) -> RoundVolume | None:
+        """This Round's training Communication volume, once: None before Round 1 or if already taken."""
+        volume, self._last_round = self._last_round, None
+        return volume
 
 
 class Metered(Strategy):

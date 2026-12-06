@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from fedmed import cli, sweep
+from fedmed import cli, results, sweep
 
 runner = CliRunner()
 
@@ -52,3 +52,7 @@ def test_plots_on_an_empty_runs_folder_writes_nothing_and_succeeds(tmp_path: Pat
     args = ["plots", "--runs-dir", str(tmp_path), "--out", str(out), "--config", str(pyproject)]
     result = runner.invoke(cli.app, args)
     assert result.exit_code == 0, result.output
+
+
+def test_the_split_choices_match_the_results_vocabulary() -> None:
+    assert tuple(cli.Split) == results.SPLITS

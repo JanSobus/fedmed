@@ -7,9 +7,9 @@ from pathlib import Path
 
 import numpy as np
 
-from fedmed.data import BLOOD_CELL_CLASSES
+from fedmed.data import BLOOD_CELL_CLASSES, DATASET_LABELS
 from fedmed.energy import COUNTRIES, carbon_intensity
-from fedmed.results import RunResult, cumulative_mb, select
+from fedmed.results import SPLIT_LABELS, SPLITS, RunResult, Split, cumulative_mb, select
 
 
 @dataclass(frozen=True)
@@ -17,7 +17,7 @@ class Row:
     """One configuration in a table: its label and the runs it averages over."""
 
     label: str
-    split: str
+    split: Split
     runs: list[RunResult]
     energy_groups: list[list[RunResult]]
     """Runs whose energy adds up to one row value: one run each, or a seed's four Local-only runs."""
@@ -30,13 +30,13 @@ def _per_seed(runs: list[RunResult]) -> list[list[RunResult]]:
     return list(by_seed.values())
 
 
-def rows(runs: list[RunResult], splits: tuple[str, ...] = ("non-iid", "iid")) -> list[Row]:
+def rows(runs: list[RunResult], splits: tuple[Split, ...] = SPLITS) -> list[Row]:
     """Every configuration of the experiment, in README order, skipping those with no runs."""
     mu = next((float(r.config["proximal-mu"]) for r in runs if r.key.strategy == "fedprox"), math.nan)
     found: list[Row] = []
 
     def add(
-        label: str, split: str, chosen: list[RunResult], groups: list[list[RunResult]] | None = None
+        label: str, split: Split, chosen: list[RunResult], groups: list[list[RunResult]] | None = None
     ) -> None:
         if chosen:
             found.append(Row(label, split, chosen, groups if groups is not None else [[r] for r in chosen]))
@@ -116,13 +116,23 @@ def _mean_sd(values: list[float]) -> str:
     return f"{np.mean(values):.3f} ± {np.std(values):.3f}" if values else "n/a"
 
 
-SPLIT_LABELS = {"non-iid": "Non-IID", "iid": "IID"}
+def rounds_label(runs: list[RunResult]) -> str:
+    """How long the runs trained, e.g. "20 Rounds" (a baseline's epochs count as Rounds)."""
+    counts = sorted({r.final.round for r in runs})
+    return f"{'/'.join(map(str, counts))} Rounds"
 
-FOOTNOTE = (
-    "Global accuracy and monocyte recall on the official BloodMNIST test set after 20 Rounds"
-    " (or epochs). MB: Downlink + Uplink payload, all Hospitals, all Rounds."
-    " Wh: CPU (measured) + RAM (estimated) per run."
-)
+
+def dataset_label(runs: list[RunResult]) -> str:
+    names = sorted({DATASET_LABELS.get(str(r.config["dataset"]), str(r.config["dataset"])) for r in runs})
+    return " and ".join(names)
+
+
+def _footnote(runs: list[RunResult]) -> str:
+    return (
+        f"Global accuracy and monocyte recall on the official {dataset_label(runs)} test set after"
+        f" {rounds_label(runs)} (or epochs). MB: Downlink + Uplink payload, all Hospitals, all Rounds."
+        " Wh: CPU (measured) + RAM (estimated) per run."
+    )
 
 
 def write_summary_table(runs: list[RunResult], out: Path) -> Path | None:
@@ -154,13 +164,18 @@ def write_summary_table(runs: list[RunResult], out: Path) -> Path | None:
         "",
         f"Mean ± standard deviation over seeds {', '.join(map(str, seeds))};"
         + " for Local-only, over all its models (every Hospital, every seed). "
-        + FOOTNOTE,
+        + _footnote(runs),
     ]
     return _write(out, "summary.md", lines)
 
 
-def _write(out: Path, name: str, lines: list[str]) -> Path:
+def output_path(out: Path, name: str) -> Path:
+    """Where a generated figure or table goes, creating the folder if needed."""
     out.mkdir(parents=True, exist_ok=True)
-    path = out / name
+    return out / name
+
+
+def _write(out: Path, name: str, lines: list[str]) -> Path:
+    path = output_path(out, name)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path

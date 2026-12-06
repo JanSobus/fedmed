@@ -36,7 +36,7 @@ def test_tiny_federation_writes_a_results_file(tmp_path: Path, project_root: Pat
     # Each Hospital's Privacy accountant persists across Rounds: spent epsilon grows
     # every Round (it never resets) and ends just under the budget.
     for hospital in ("0", "1"):
-        spent = [r.hospital_epsilon[hospital] for r in run.rounds[1:]]
+        spent = [r.budget_spent[hospital] for r in run.rounds[1:]]
         assert spent == sorted(spent)
         assert len(set(spent)) == len(spent)
         assert 3.9 <= spent[-1] <= 4.0

@@ -31,6 +31,7 @@ EVAL_BATCH_SIZE = 512
 """Batch size for evaluation only; it has no effect on results, just on speed."""
 
 type DatasetName = Literal["bloodmnist", "synthetic"]
+DATASET_LABELS: dict[str, str] = {"bloodmnist": "BloodMNIST", "synthetic": "synthetic data"}
 type DatasetPart = Literal["train", "val", "test"]
 """One of a dataset's official parts (not to be confused with the Hospital split)."""
 

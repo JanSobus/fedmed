@@ -15,8 +15,9 @@ import torch
 from fedmed import results
 from fedmed.data import HospitalData, ImageSet, load
 from fedmed.energy import measure
-from fedmed.federation.settings import RunKind, RunSettings
+from fedmed.federation.settings import RunSettings
 from fedmed.model import Net
+from fedmed.results import RunKind
 from fedmed.training import evaluate, sgd, stream_seed, train_epoch
 
 CENTRALIZED_STREAM = 99

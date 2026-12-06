@@ -1,6 +1,6 @@
 """The full experiment grid: one `flwr run` per Federation configuration and seed.
 
-Each run's ServerApp writes its own results file (with energy and traffic), so the
+Each run's ServerApp writes its own results file (with energy and Communication volume), so the
 sweep only launches runs and skips those whose results file already exists. That
 makes an interrupted sweep resumable by running it again.
 """

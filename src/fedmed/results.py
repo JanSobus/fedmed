@@ -1,22 +1,33 @@
 """The results file: one JSON document per run, validated when written and when read back."""
 
 import math
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, ClassVar, Self
+from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, NonNegativeInt, model_validator
 
 type ConfigValue = str | int | float | bool
 type Probability = Annotated[float, Field(ge=0.0, le=1.0)]
 
+type RunKind = Literal["federation", "centralized", "local-only"]
+type Split = Literal["non-iid", "iid"]
+"""The Hospital split a run used."""
+type Strategy = Literal["fedavg", "fedprox"]
+type Precision = Literal["float32", "float16"]
+"""Numeric precision of Hospital updates on the Uplink (Update compression)."""
+
+SPLITS: tuple[Split, ...] = ("non-iid", "iid")
+SPLIT_LABELS: dict[Split, str] = {"non-iid": "Non-IID", "iid": "IID"}
+STRATEGY_LABELS: dict[Strategy, str] = {"fedavg": "FedAvg", "fedprox": "FedProx"}
+
 
 class RoundRecord(BaseModel):
-    """Measurements taken by the Server at the end of one Round."""
+    """Measurements taken at the end of one Round (by the Server) or, for a baseline, one epoch."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     round: NonNegativeInt
+    """The Round number; a baseline records its epoch number here."""
     global_accuracy: Probability
     global_loss: NonNegativeFloat
     hospital_accuracy: dict[str, Probability] = Field(default_factory=dict)
@@ -27,8 +38,8 @@ class RoundRecord(BaseModel):
     """Training payload the Server sent each Hospital this Round (shared model plus config)."""
     uplink_bytes: dict[str, NonNegativeInt] = Field(default_factory=dict)
     """Training payload each Hospital sent the Server this Round (Hospital update plus metrics)."""
-    hospital_epsilon: dict[str, NonNegativeFloat] = Field(default_factory=dict)
-    """Privacy budget each Hospital has spent so far (Patient-level DP runs only)."""
+    budget_spent: dict[str, NonNegativeFloat] = Field(default_factory=dict)
+    """Privacy budget (epsilon) each Hospital has spent so far (Patient-level DP runs only)."""
 
 
 class Energy(BaseModel):
@@ -48,34 +59,26 @@ class Energy(BaseModel):
         return self.cpu_kwh + self.ram_kwh
 
 
-@dataclass(frozen=True)
-class RunKey:
+class RunKey(BaseModel):
     """The settings that tell runs apart, typed and with defaults filled in for baselines."""
 
-    kind: str
-    split: str
-    seed: int
-    strategy: str | None = None
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
+
+    kind: RunKind
+    split: Split
+    seed: NonNegativeInt = 0
+    strategy: Strategy | None = None
     """None for the baselines, which have no aggregation strategy."""
-    precision: str = "float32"
+    precision: Precision = "float32"
     epsilon: float = math.inf
-    """inf when no Patient-level DP was used (always for the baselines)."""
-    hospital: int | None = None
+    """The Privacy budget per Hospital; inf when no Patient-level DP was used (always for the baselines)."""
+    hospital: NonNegativeInt | None = None
     """The Hospital a Local-only baseline belongs to; None otherwise."""
 
     @classmethod
-    def of(cls, config: dict[str, ConfigValue]) -> "RunKey":
-        hospital = config.get("hospital")
-        strategy = config.get("strategy")
-        return cls(
-            kind=str(config["kind"]),
-            split=str(config["split"]),
-            seed=int(config.get("seed", 0)),
-            strategy=None if strategy is None else str(strategy),
-            precision=str(config.get("precision", "float32")),
-            epsilon=float(config.get("epsilon", math.inf)),
-            hospital=None if hospital is None else int(hospital),
-        )
+    def of(cls, config: dict[str, ConfigValue]) -> Self:
+        """The key of a results file's configuration, validated (an unknown split fails here)."""
+        return cls.model_validate({k: config[k] for k in cls.model_fields if k in config})
 
 
 class RunResult(BaseModel):
@@ -125,21 +128,19 @@ def read_all(runs_dir: Path) -> list[RunResult]:
 
 def select(
     runs: list[RunResult],
-    kind: str = "federation",
-    split: str = "non-iid",
+    kind: RunKind = "federation",
+    split: Split = "non-iid",
     *,
-    strategy: str | None = None,
-    precision: str = "float32",
+    strategy: Strategy | None = None,
+    precision: Precision = "float32",
     epsilon: float = math.inf,
 ) -> list[RunResult]:
     """The runs of one configuration, across seeds (and Hospitals, for Local-only).
 
     Defaults pick runs without DP or Update compression. Federation runs need a `strategy`.
     """
-    wanted = (kind, split, strategy, precision, epsilon)
-    return [
-        r for r in runs if (r.key.kind, r.key.split, r.key.strategy, r.key.precision, r.key.epsilon) == wanted
-    ]
+    wanted = {"kind": kind, "split": split, "strategy": strategy, "precision": precision, "epsilon": epsilon}
+    return [r for r in runs if r.key.model_dump(include=set(wanted)) == wanted]
 
 
 def run_name(config: dict[str, ConfigValue]) -> str:

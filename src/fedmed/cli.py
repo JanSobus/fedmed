@@ -20,6 +20,8 @@ app = typer.Typer(help=__doc__, no_args_is_help=True, add_completion=False)
 
 
 class Split(StrEnum):
+    """`results.Split` as an enum: Typer can't take a Literal for a repeatable option."""
+
     NON_IID = "non-iid"
     IID = "iid"
 

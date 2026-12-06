@@ -27,3 +27,15 @@ def test_co2_is_energy_times_intensity() -> None:
     grams = energy.co2_grams(0.5)
     for code, g_per_kwh in intensity.items():
         assert grams[code] == pytest.approx(0.5 * g_per_kwh)
+
+
+@pytest.mark.parametrize(
+    ("method", "described"),
+    [
+        ("CPU(Windows Emi)", "measured, Windows energy meter"),
+        ("CPU(Intel RAPL)", "measured, Intel RAPL"),
+        ("CPU(TDP)", "estimated, CPU(TDP)"),
+    ],
+)
+def test_the_legend_says_whether_cpu_energy_was_measured(method: str, described: str) -> None:
+    assert energy.describe_cpu_method(method) == described

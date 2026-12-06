@@ -8,7 +8,7 @@ than failing deep inside a Hospital.
 import math
 import tomllib
 from pathlib import Path
-from typing import ClassVar, Literal, Self
+from typing import ClassVar, Self
 
 from flwr.app import Context
 from pydantic import (
@@ -23,8 +23,7 @@ from pydantic import (
 
 from fedmed import privacy, results
 from fedmed.data import DatasetName, HospitalData, hospital_data
-
-type RunKind = Literal["federation", "centralized", "local-only"]
+from fedmed.results import Precision, RunKind, Split, Strategy
 
 
 class RunSettings(BaseModel):
@@ -33,14 +32,13 @@ class RunSettings(BaseModel):
     )
 
     dataset: DatasetName
-    split: Literal["iid", "non-iid"]
+    split: Split
     alpha: PositiveFloat
     """Dirichlet concentration, used only by the Non-IID split."""
-    strategy: Literal["fedavg", "fedprox"]
+    strategy: Strategy
     proximal_mu: NonNegativeFloat
     """FedProx proximal coefficient mu; ignored by FedAvg."""
-    precision: Literal["float32", "float16"]
-    """Numeric precision of Hospital updates on the Uplink (Update compression)."""
+    precision: Precision
     epsilon: PositiveFloat
     """Privacy budget per Hospital for Patient-level DP; inf disables DP."""
     split_seed: int = Field(ge=0)

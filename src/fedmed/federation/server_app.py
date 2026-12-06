@@ -51,10 +51,10 @@ def main(grid: Grid, context: Context) -> None:
     # the Server's own evaluation. Per-Hospital numbers are collected along the way and
     # attached to the Round's record by the Server's evaluation.
     hospital_accuracy: dict[str, float] = {}
-    hospital_epsilon: dict[str, float] = {}
+    budget_spent: dict[str, float] = {}
 
     def collect_training_metrics(replies: list[RecordDict], weighting_key: str) -> MetricRecord:
-        hospital_epsilon.clear()
+        budget_spent.clear()
         loss = 0.0
         weight = 0.0
         for reply in replies:
@@ -62,8 +62,8 @@ def main(grid: Grid, context: Context) -> None:
             hospital, n = str(records.integer(m, "hospital")), records.number(m, weighting_key)
             loss += records.number(m, "train-loss") * n
             weight += n
-            if "epsilon" in m:
-                hospital_epsilon[hospital] = records.number(m, "epsilon")
+            if "budget-spent" in m:
+                budget_spent[hospital] = records.number(m, "budget-spent")
                 run.hospital_noise_multiplier[hospital] = records.number(m, "noise-multiplier")
         return MetricRecord({"train-loss": loss / max(weight, 1.0)})
 
@@ -83,8 +83,7 @@ def main(grid: Grid, context: Context) -> None:
         model = Net()
         model.load_state_dict(arrays.to_torch_state_dict())
         ev = evaluate(model, test_loader)
-        volume = strategy.meter.last_round  # this Round's training Communication volume (None before Round 1)
-        strategy.meter.last_round = None
+        volume = strategy.meter.take_last_round()
         run.rounds.append(
             results.RoundRecord(
                 round=server_round,
@@ -92,13 +91,13 @@ def main(grid: Grid, context: Context) -> None:
                 global_loss=ev.loss,
                 class_accuracy={str(c): a for c, a in ev.class_accuracy.items()},
                 hospital_accuracy=dict(sorted(hospital_accuracy.items())),
-                hospital_epsilon=dict(sorted(hospital_epsilon.items())),
+                budget_spent=dict(sorted(budget_spent.items())),
                 downlink_bytes=volume.downlink if volume else {},
                 uplink_bytes=volume.uplink if volume else {},
             )
         )
         hospital_accuracy.clear()
-        hospital_epsilon.clear()
+        budget_spent.clear()
         return MetricRecord({"accuracy": ev.accuracy, "loss": ev.loss})
 
     common = _StrategyArgs(

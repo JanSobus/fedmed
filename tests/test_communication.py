@@ -3,7 +3,7 @@ import pytest
 import torch
 from flwr.app import ArrayRecord, MetricRecord, RecordDict
 
-from fedmed.federation.communication import compress, decompress, payload_bytes
+from fedmed.federation.communication import VolumeMeter, compress, decompress, payload_bytes
 from fedmed.model import Net, count_parameters
 
 
@@ -50,3 +50,11 @@ def test_payload_counts_arrays_and_metrics() -> None:
     metrics = MetricRecord({"hospital": 0, "num-examples": 100})
     content = RecordDict({"arrays": arrays, "metrics": metrics})
     assert payload_bytes(content) == arrays.count_bytes() + metrics.count_bytes()
+
+
+def test_a_rounds_volume_is_taken_once() -> None:
+    meter = VolumeMeter()
+    assert meter.take_last_round() is None  # before Round 1
+    meter.incoming([])
+    assert meter.take_last_round() is not None
+    assert meter.take_last_round() is None

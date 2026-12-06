@@ -130,3 +130,8 @@ def test_select_picks_one_configuration_across_seeds() -> None:
     assert results.select(runs, strategy="fedavg", precision="float16") == [others[0]]
     assert results.select(runs, "centralized") == [others[3]]
     assert results.select(runs, "centralized", "iid") == []
+
+
+def test_a_run_key_rejects_an_unknown_split() -> None:
+    with pytest.raises(ValueError, match="split"):
+        results.RunKey.of({"kind": "federation", "split": "noniid", "strategy": "fedavg"})

@@ -5,17 +5,17 @@ import logging
 FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 
 
-def configure(level: int = logging.INFO, *, via_flower: bool = False) -> None:
+def configure(*, via_flower: bool = False) -> None:
     """Send the `fedmed` loggers' records to stderr, or through Flower's own handlers.
 
     Configures the package logger rather than the root logger: an imported library
     already puts a WARNING-level handler on the root, so `basicConfig` would be a no-op.
     `via_flower` is for code running inside a Flower app: Flower forwards what its
     `flwr` logger handles to `flwr run --stream`, and nothing written to stderr.
-    Calling it again changes only the level.
+    Calling it again does nothing.
     """
     logger = logging.getLogger("fedmed")
-    logger.setLevel(level)
+    logger.setLevel(logging.INFO)
     if logger.handlers:
         return
     if via_flower:
