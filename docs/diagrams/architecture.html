@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How a FedMed run is put together</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #ffffff; color: #1f1f1f; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em;
+               text-transform: uppercase; color: #5f5f5f; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+         font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · fedmed</p>
+    <h1>How a FedMed run is put together</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 468" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc">
+  <title id="architecture-title">How a FedMed run is put together</title>
+  <desc id="architecture-desc">Four Hospitals train the shared model with DP-SGD on images that never leave them; the Server aggregates their updates, measures Communication volume and Global accuracy, and writes one results file per run.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5f5f5f"/></marker>
+    <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#df1e6c"/></marker>
+    <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1e74d5"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <rect x="56" y="68" width="248" height="320" rx="8" fill="rgba(31,31,31,0.02)" stroke="rgba(31,31,31,0.14)" stroke-width="0.8"/>
+  <rect x="68" y="72" width="172" height="12" rx="2" fill="#ffffff"/>
+  <text x="154" y="81" fill="#5f5f5f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">HOSPITAL ×4 · FLOWER CLIENTAPP</text>
+  <rect x="440" y="68" width="248" height="320" rx="8" fill="rgba(31,31,31,0.02)" stroke="rgba(31,31,31,0.14)" stroke-width="0.8"/>
+  <rect x="452" y="72" width="144" height="12" rx="2" fill="#ffffff"/>
+  <text x="524" y="81" fill="#5f5f5f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">SERVER · FLOWER SERVERAPP</text>
+  <rect x="736" y="68" width="184" height="320" rx="8" fill="rgba(31,31,31,0.02)" stroke="rgba(31,31,31,0.14)" stroke-width="0.8"/>
+  <rect x="748" y="72" width="56" height="12" rx="2" fill="#ffffff"/>
+  <text x="776" y="81" fill="#5f5f5f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">EACH RUN</text>
+  <path d="M 180,164 V 204" fill="none" stroke="#5f5f5f" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M 148,308 V 268" fill="none" stroke="#5f5f5f" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M 212,268 V 308" fill="none" stroke="#5f5f5f" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M 464,224 H 280" fill="none" stroke="#1e74d5" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+  <path d="M 280,248 H 464" fill="none" stroke="#1e74d5" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+  <path d="M 564,204 V 164" fill="none" stroke="#5f5f5f" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M 564,268 V 308" fill="none" stroke="#5f5f5f" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M 664,132 H 712 Q 720,132 720,140 V 216 Q 720,224 728,224 H 752" fill="none" stroke="#5f5f5f" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M 664,340 H 712 Q 720,340 720,332 V 256 Q 720,248 728,248 H 752" fill="none" stroke="#5f5f5f" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M 828,164 V 204" fill="none" stroke="#5f5f5f" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M 828,268 V 308" fill="none" stroke="#5f5f5f" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="336" y="204" width="72" height="12" rx="2" fill="#ffffff"/>
+  <text x="372" y="213" fill="#1e74d5" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MODEL 291 KB</text>
+  <rect x="332" y="256" width="80" height="12" rx="2" fill="#ffffff"/>
+  <text x="372" y="265" fill="#1e74d5" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">UPDATE 291 KB</text>
+  <rect x="92" y="282" width="48" height="12" rx="2" fill="#ffffff"/>
+  <text x="116" y="291" fill="#5f5f5f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RESTORE</text>
+  <rect x="220" y="282" width="64" height="12" rx="2" fill="#ffffff"/>
+  <text x="252" y="291" fill="#5f5f5f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SAVE STEPS</text>
+  <rect x="572" y="178" width="72" height="12" rx="2" fill="#ffffff"/>
+  <text x="608" y="187" fill="#5f5f5f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">EACH MESSAGE</text>
+  <rect x="572" y="282" width="56" height="12" rx="2" fill="#ffffff"/>
+  <text x="600" y="291" fill="#5f5f5f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NEW MODEL</text>
+  <rect x="728" y="172" width="36" height="12" rx="2" fill="#ffffff"/>
+  <text x="746" y="181" fill="#5f5f5f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">BYTES</text>
+  <rect x="728" y="284" width="52" height="12" rx="2" fill="#ffffff"/>
+  <text x="754" y="293" fill="#5f5f5f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ACCURACY</text>
+  <rect x="836" y="178" width="40" height="12" rx="2" fill="#ffffff"/>
+  <text x="856" y="187" fill="#5f5f5f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ENERGY</text>
+  <rect x="80" y="100" width="200" height="64" rx="6" fill="#ffffff"/>
+  <rect x="80" y="100" width="200" height="64" rx="6" fill="rgba(31,31,31,0.05)" stroke="#5f5f5f" stroke-width="1"/>
+  <rect x="88" y="108" width="32" height="12" rx="2" fill="transparent" stroke="rgba(95,95,95,0.50)" stroke-width="0.8"/>
+  <text x="104" y="117" fill="#5f5f5f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">DATA</text>
+  <text x="180" y="138" fill="#1f1f1f" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Local images</text>
+  <text x="180" y="153" fill="#5f5f5f" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">never leave the Hospital</text>
+  <rect x="80" y="204" width="200" height="64" rx="6" fill="#ffffff"/>
+  <rect x="80" y="204" width="200" height="64" rx="6" fill="rgba(238,127,172,0.12)" stroke="#df1e6c" stroke-width="1"/>
+  <rect x="88" y="212" width="36" height="12" rx="2" fill="transparent" stroke="rgba(223,30,108,0.50)" stroke-width="0.8"/>
+  <text x="106" y="221" fill="#df1e6c" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">TRAIN</text>
+  <text x="180" y="242" fill="#1f1f1f" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">DP-SGD training</text>
+  <text x="180" y="257" fill="#5f5f5f" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Opacus · clip + noise per image</text>
+  <rect x="80" y="308" width="200" height="64" rx="6" fill="#ffffff"/>
+  <rect x="80" y="308" width="200" height="64" rx="6" fill="rgba(31,31,31,0.05)" stroke="#5f5f5f" stroke-width="1"/>
+  <rect x="88" y="316" width="36" height="12" rx="2" fill="transparent" stroke="rgba(95,95,95,0.50)" stroke-width="0.8"/>
+  <text x="106" y="325" fill="#5f5f5f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STATE</text>
+  <text x="180" y="346" fill="#1f1f1f" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Privacy accountant</text>
+  <text x="180" y="361" fill="#5f5f5f" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ε spent, kept between Rounds</text>
+  <rect x="464" y="100" width="200" height="64" rx="6" fill="#ffffff"/>
+  <rect x="464" y="100" width="200" height="64" rx="6" fill="#ffffff" stroke="#1f1f1f" stroke-width="1"/>
+  <rect x="472" y="108" width="36" height="12" rx="2" fill="transparent" stroke="rgba(31,31,31,0.40)" stroke-width="0.8"/>
+  <text x="490" y="117" fill="#1f1f1f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">METER</text>
+  <text x="564" y="138" fill="#1f1f1f" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Communication volume</text>
+  <text x="564" y="153" fill="#5f5f5f" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">bytes per Hospital per Round</text>
+  <rect x="464" y="204" width="200" height="64" rx="6" fill="#ffffff"/>
+  <rect x="464" y="204" width="200" height="64" rx="6" fill="#ffffff" stroke="#1f1f1f" stroke-width="1"/>
+  <rect x="472" y="212" width="32" height="12" rx="2" fill="transparent" stroke="rgba(31,31,31,0.40)" stroke-width="0.8"/>
+  <text x="488" y="221" fill="#1f1f1f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">AGGR</text>
+  <text x="564" y="242" fill="#1f1f1f" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Strategy</text>
+  <text x="564" y="257" fill="#5f5f5f" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FedAvg or FedProx</text>
+  <rect x="464" y="308" width="200" height="64" rx="6" fill="#ffffff"/>
+  <rect x="464" y="308" width="200" height="64" rx="6" fill="#ffffff" stroke="#1f1f1f" stroke-width="1"/>
+  <rect x="472" y="316" width="32" height="12" rx="2" fill="transparent" stroke="rgba(31,31,31,0.40)" stroke-width="0.8"/>
+  <text x="488" y="325" fill="#1f1f1f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EVAL</text>
+  <text x="564" y="346" fill="#1f1f1f" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Global evaluation</text>
+  <text x="564" y="361" fill="#5f5f5f" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">official BloodMNIST test set</text>
+  <rect x="752" y="100" width="152" height="64" rx="6" fill="#ffffff"/>
+  <rect x="752" y="100" width="152" height="64" rx="6" fill="rgba(31,31,31,0.03)" stroke="rgba(31,31,31,0.30)" stroke-width="1"/>
+  <rect x="760" y="108" width="28" height="12" rx="2" fill="transparent" stroke="rgba(31,31,31,0.22)" stroke-width="0.8"/>
+  <text x="774" y="117" fill="#5f5f5f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+  <text x="828" y="138" fill="#1f1f1f" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">CodeCarbon</text>
+  <text x="828" y="153" fill="#5f5f5f" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">energy per run</text>
+  <rect x="752" y="204" width="152" height="64" rx="6" fill="#ffffff"/>
+  <rect x="752" y="204" width="152" height="64" rx="6" fill="rgba(31,31,31,0.05)" stroke="#5f5f5f" stroke-width="1"/>
+  <rect x="760" y="212" width="32" height="12" rx="2" fill="transparent" stroke="rgba(95,95,95,0.50)" stroke-width="0.8"/>
+  <text x="776" y="221" fill="#5f5f5f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">FILE</text>
+  <text x="828" y="242" fill="#1f1f1f" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Results file</text>
+  <text x="828" y="257" fill="#5f5f5f" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">runs/*.json</text>
+  <rect x="752" y="308" width="152" height="64" rx="6" fill="#ffffff"/>
+  <rect x="752" y="308" width="152" height="64" rx="6" fill="#ffffff" stroke="#1f1f1f" stroke-width="1"/>
+  <rect x="760" y="316" width="28" height="12" rx="2" fill="transparent" stroke="rgba(31,31,31,0.40)" stroke-width="0.8"/>
+  <text x="774" y="325" fill="#1f1f1f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CLI</text>
+  <text x="828" y="346" fill="#1f1f1f" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">fedmed plots</text>
+  <text x="828" y="361" fill="#5f5f5f" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">README figures</text>
+  <line x1="40" y1="408" x2="920" y2="408" stroke="rgba(31,31,31,0.12)" stroke-width="0.8"/>
+  <text x="40" y="424" fill="#5f5f5f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+  <rect x="40" y="436" width="14" height="10" rx="2" fill="rgba(238,127,172,0.12)" stroke="#df1e6c" stroke-width="1"/>
+  <text x="60" y="444" fill="#5f5f5f" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Patient-level DP</text>
+  <rect x="160" y="436" width="14" height="10" rx="2" fill="#ffffff" stroke="#1f1f1f" stroke-width="1"/>
+  <text x="180" y="444" fill="#5f5f5f" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Process</text>
+  <rect x="244" y="436" width="14" height="10" rx="2" fill="rgba(31,31,31,0.05)" stroke="#5f5f5f" stroke-width="1"/>
+  <text x="264" y="444" fill="#5f5f5f" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Data / state</text>
+  <rect x="348" y="436" width="14" height="10" rx="2" fill="rgba(31,31,31,0.03)" stroke="rgba(31,31,31,0.30)" stroke-width="1"/>
+  <text x="368" y="444" fill="#5f5f5f" font-size="8.5" font-family="'Geist', system-ui, sans-serif">External tool</text>
+  <line x1="460" y1="441" x2="484" y2="441" stroke="#1e74d5" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+  <text x="492" y="444" fill="#5f5f5f" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Flower message (Downlink / Uplink)</text>
+  <line x1="660" y1="441" x2="684" y2="441" stroke="#5f5f5f" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <text x="692" y="444" fill="#5f5f5f" font-size="8.5" font-family="'Geist', system-ui, sans-serif">In-process call</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

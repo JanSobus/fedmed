@@ -45,6 +45,16 @@ Mean ± standard deviation over 3 training seeds; for the Local-only baseline, o
 
 For reference, the MedMNIST v2 benchmark reports **0.958** accuracy on BloodMNIST for ResNet-18 at 28×28 ([Yang et al. 2023](#ref-yang2023), Table 3), with about 11M parameters. The Centralized baseline here reaches 0.909 with 150× fewer parameters, a deliberate trade for DP-SGD and communication.
 
+### How a run works
+
+![Architecture: four Hospitals train with DP-SGD on their own images; the Server aggregates, meters and evaluates; each run writes one results file](docs/diagrams/architecture.png)
+
+Each Hospital is a Flower ClientApp. Its images never leave it; it trains the shared model with DP-SGD and keeps its Privacy accountant in its own state, so the ε it has spent carries over from Round to Round. The Server, a Flower ServerApp, aggregates the Hospital updates with FedAvg or FedProx, counts the bytes of every message and measures Global accuracy on the official test set. CodeCarbon measures the energy of the whole run, and everything lands in one results file that `fedmed plots` turns into the figures below.
+
+![One Round: Downlink of the shared model, a DP-SGD epoch per Hospital, Uplink of the Hospital update, weighted average, then evaluation](docs/diagrams/round-sequence.png)
+
+A Round, as above, runs in all 4 Hospitals in parallel. Each message carries the whole model: 291 KB on the Downlink, and 291 KB on the Uplink (146 KB with float16 updates). Without DP, the Hospital skips the Privacy accountant and trains with plain SGD.
+
 ## Results in detail
 
 ### How the data is split
@@ -198,6 +208,7 @@ src/fedmed/
   cli.py            fedmed baselines | sweep | plots
 docs/adr/           architecture decision records
 docs/figures/       generated figures and tables
+docs/diagrams/      architecture and Round diagrams (HTML source + PNG)
 tests/              pytest suite
 ```
 
