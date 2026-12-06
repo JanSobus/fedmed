@@ -12,11 +12,9 @@ from fedmed import results
 from fedmed.federation.launch import flwr_run
 from fedmed.model import Net, count_parameters
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
 
 @pytest.mark.slow
-def test_tiny_federation_writes_a_results_file(tmp_path: Path) -> None:
+def test_tiny_federation_writes_a_results_file(tmp_path: Path, project_root: Path) -> None:
     overrides: dict[str, str | float] = {
         "dataset": "synthetic",
         "num-hospitals": 2,
@@ -24,7 +22,7 @@ def test_tiny_federation_writes_a_results_file(tmp_path: Path) -> None:
         "epsilon": 4.0,
         "runs-dir": tmp_path.as_posix(),
     }
-    completed = flwr_run(PROJECT_ROOT, overrides, num_hospitals=2, threads_per_hospital=2, timeout=600)
+    completed = flwr_run(project_root, overrides, num_hospitals=2, threads_per_hospital=2, timeout=600)
     output = completed.stdout[-3000:] + completed.stderr[-3000:]
     assert completed.returncode == 0, output
 

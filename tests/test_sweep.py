@@ -4,8 +4,6 @@ from fedmed import sweep
 from fedmed.federation.launch import Overrides, run_config
 from fedmed.federation.settings import RunSettings
 
-PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
-
 
 def test_grid_covers_every_planned_configuration() -> None:
     grid = sweep.configurations()
@@ -15,11 +13,11 @@ def test_grid_covers_every_planned_configuration() -> None:
     assert all(c["split"] == "non-iid" and c["strategy"] == "fedavg" for c in dp)
 
 
-def test_every_configuration_and_seed_is_valid_and_has_its_own_results_file() -> None:
+def test_every_configuration_and_seed_is_valid_and_has_its_own_results_file(pyproject: Path) -> None:
     files: set[Path] = set()
     for seed in (0, 1, 2):
         for overrides in sweep.configurations():
-            settings = RunSettings.from_pyproject(PYPROJECT, **overrides, seed=seed)
+            settings = RunSettings.from_pyproject(pyproject, **overrides, seed=seed)
             files.add(settings.results_path("federation"))
     assert len(files) == 30
 

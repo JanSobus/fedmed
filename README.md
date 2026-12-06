@@ -138,7 +138,7 @@ uv run flwr run . --stream --run-config 'epsilon=4.0 split="iid"' \
 
 `PYTHONUTF8` stops Flower's CLI from crashing on the Windows console, and the second variable stops Flower from reinstalling dependencies before every run (about 100 s each). `fedmed sweep` sets both itself.
 
-**Code quality:** `uv run ruff check . && uv run ruff format --check . && uv run basedpyright && uv run pytest`. The tests cover the parts that fail silently rather than loudly: the Hospital split (no image in two Hospitals), noise calibration hitting the target ε, the Privacy accountant never resetting between Rounds, byte counting, the float16 round trip and the results-file format. One end-to-end test runs a real two-Hospital Federation with DP (~30 s) and is marked `slow`; CI runs everything else.
+**Code quality:** ruff, basedpyright (every rule, as errors) and the fast tests run as git hooks with [prek](https://prek.j178.dev): `uv tool install prek`, then `prek install` once, or `prek run --all-files` any time. CI runs the same hooks; `uv run pytest` runs every test, including the slow one. The tests cover the parts that fail silently rather than loudly: the Hospital split (no image in two Hospitals), noise calibration hitting the target ε, the Privacy accountant never resetting between Rounds, byte counting, the float16 round trip and the results-file format. One end-to-end test runs a real two-Hospital Federation with DP (~30 s) and is marked `slow`; CI runs everything else.
 
 ## Design choices
 

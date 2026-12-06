@@ -14,11 +14,5 @@ jobs:
           enable-cache: true
       - name: Install dependencies
         run: uv sync --locked
-      - name: Lint
-        run: uv run ruff check .
-      - name: Format
-        run: uv run ruff format --check .
-      - name: Type check
-        run: uv run basedpyright
-      - name: Tests (fast; the end-to-end Federation test is marked slow)
-        run: uv run pytest -m "not slow"
+      - name: Git hooks (file hygiene, ruff, basedpyright, fast tests; see prek.toml)
+        run: uvx prek@0.4.13 run --all-files --show-diff-on-failure
