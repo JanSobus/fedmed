@@ -304,28 +304,32 @@ type Series = tuple[str, str, list[float]]
 """(legend label, colour key, one value per group)."""
 
 
-def _grouped_bars(ax: Axes, groups: list[str], series: list[Series], ylabel: str) -> None:
-    """Vertical grouped bars on a 0-1 scale, legend above. Values are printed only on the
-    group where the series differ most, which is the group the figure is about."""
+def _grouped_bars(
+    ax: Axes, groups: list[str], series: list[Series], ylabel: str, value_size: float = 7
+) -> None:
+    """Vertical grouped bars on a 0-1 scale with every value printed, legend above."""
     x = np.arange(len(groups))
     width = 0.8 / len(series)
-    values = np.array([v for _, _, v in series])
-    focus = int(np.argmax(values.max(axis=0) - values.min(axis=0)))
     for i, (label, color, vals) in enumerate(series):
         xs = x - 0.4 + width * (i + 0.5)
         ax.bar(xs, vals, width=width, color=COLOR[color], edgecolor="white", linewidth=1.5, label=label)
-        ax.annotate(
-            f"{vals[focus]:.2f}",
-            (xs[focus], vals[focus]),
-            xytext=(0, 2),
-            textcoords="offset points",
-            ha="center",
-            va="bottom",
-            color=TEXT_SECONDARY,
-            fontsize=7,
-        )
+        for bar_x, value in zip(xs, vals, strict=True):
+            if np.isnan(value):
+                continue
+            ax.annotate(
+                f"{value:.2f}",
+                (float(bar_x), value),
+                xytext=(0, 2),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                color=TEXT_SECONDARY,
+                fontsize=value_size,
+                rotation=90 if value_size < 7 else 0,
+            )
     ax.set_xticks(x, groups)
-    ax.set_ylim(0, 1.0)
+    ax.set_ylim(0, 1.12)  # headroom for the labels on bars near 1
+    ax.set_yticks(np.linspace(0, 1, 6))
     ax.set_ylabel(ylabel)
     ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=len(series), fontsize=8, borderaxespad=0.3)
 
@@ -356,7 +360,7 @@ def plot_class_accuracy(runs: list[RunResult], out: Path, split: str = "non-iid"
     _style()
     fig, ax = plt.subplots(figsize=(10.5, 3.9))
     classes = [name.replace(" ", "\n") for name in BLOOD_CELL_CLASSES]
-    _grouped_bars(ax, classes, series, "Recall on the official test set")
+    _grouped_bars(ax, classes, series, "Recall on the official test set", value_size=6.5)
     fig.suptitle(
         f"Per-class accuracy, {SPLIT_NAMES[split]}, no DP: monocytes held by one Hospital are averaged away",
         x=0.02,
