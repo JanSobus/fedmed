@@ -300,38 +300,68 @@ def plot_convergence(runs: list[RunResult], out: Path) -> Path | None:
     return _save(fig, out, "convergence.png")
 
 
+type Series = tuple[str, str, list[float]]
+"""(legend label, colour key, one value per group)."""
+
+
+def _grouped_bars(ax: Axes, groups: list[str], series: list[Series], ylabel: str) -> None:
+    """Vertical grouped bars on a 0-1 scale, legend above. Values are printed only on the
+    group where the series differ most, which is the group the figure is about."""
+    x = np.arange(len(groups))
+    width = 0.8 / len(series)
+    values = np.array([v for _, _, v in series])
+    focus = int(np.argmax(values.max(axis=0) - values.min(axis=0)))
+    for i, (label, color, vals) in enumerate(series):
+        xs = x - 0.4 + width * (i + 0.5)
+        ax.bar(xs, vals, width=width, color=COLOR[color], edgecolor="white", linewidth=1.5, label=label)
+        ax.annotate(
+            f"{vals[focus]:.2f}",
+            (xs[focus], vals[focus]),
+            xytext=(0, 2),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            color=TEXT_SECONDARY,
+            fontsize=7,
+        )
+    ax.set_xticks(x, groups)
+    ax.set_ylim(0, 1.0)
+    ax.set_ylabel(ylabel)
+    ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=len(series), fontsize=8, borderaxespad=0.3)
+
+
 def plot_class_accuracy(runs: list[RunResult], out: Path, split: str = "non-iid") -> Path | None:
     """Recall per blood-cell class on the official test set: baselines vs FedAvg vs FedProx (no DP)."""
-    series: list[tuple[str, str, list[RunResult]]] = [
-        ("Centralized", "Centralized", select(runs, "centralized", split)),
+    chosen: list[tuple[str, str, list[RunResult]]] = [
         ("Local-only (mean of 4 models)", "Local-only", select(runs, "local-only", split)),
+        ("Centralized", "Centralized", select(runs, "centralized", split)),
         ("FedAvg", "FedAvg", select(runs, "federation", split, strategy="fedavg")),
         ("FedProx", "FedProx", select(runs, "federation", split, strategy="fedprox")),
     ]
-    series = [(label, c, rs) for label, c, rs in series if rs and rs[0].final.class_accuracy]
+    num_classes = len(BLOOD_CELL_CLASSES)
+    series: list[Series] = [
+        (
+            label,
+            color,
+            [
+                float(np.mean([r.final.class_accuracy.get(str(c), np.nan) for r in rs]))
+                for c in range(num_classes)
+            ],
+        )
+        for label, color, rs in chosen
+        if rs and rs[0].final.class_accuracy
+    ]
     if len(series) < 2:
         return None
     _style()
-    fig, ax = plt.subplots(figsize=(7, 4.6))
-    num_classes = len(BLOOD_CELL_CLASSES)
-    y = np.arange(num_classes)[::-1]
-    offsets = np.linspace(-0.27, 0.27, len(series))
-    for (label, color, rs), dy in zip(series, offsets, strict=True):
-        recall = np.mean(
-            [[r.final.class_accuracy.get(str(c), np.nan) for c in range(num_classes)] for r in rs], axis=0
-        )
-        ax.scatter(
-            recall, y + dy, s=36, color=COLOR[color], edgecolor="white", linewidth=1, label=label, zorder=3
-        )
-    ax.set_yticks(y, BLOOD_CELL_CLASSES)
-    ax.set_xlim(-0.03, 1.03)
-    ax.set_xlabel("Recall on the official test set (share of each class classified correctly)")
-    ax.grid(axis="x", color=GRID)
-    ax.grid(axis="y", visible=False)
-    ax.legend(loc="center left", bbox_to_anchor=(0.08, 0.5))  # the empty band between recall 0.05 and 0.5
-    ax.set_title(
+    fig, ax = plt.subplots(figsize=(10.5, 3.9))
+    classes = [name.replace(" ", "\n") for name in BLOOD_CELL_CLASSES]
+    _grouped_bars(ax, classes, series, "Recall on the official test set")
+    fig.suptitle(
         f"Per-class accuracy, {SPLIT_NAMES[split]}, no DP: monocytes held by one Hospital are averaged away",
-        loc="left",
+        x=0.02,
+        ha="left",
+        fontsize=11,
     )
     return _save(fig, out, "class-accuracy.png")
 
@@ -457,7 +487,7 @@ def plot_energy(runs: list[RunResult], out: Path) -> Path | None:
 
 def plot_hospital_accuracy(runs: list[RunResult], out: Path) -> Path | None:
     """Hospital accuracy (each Hospital's own held-out images), Non-IID, mean over seeds."""
-    series: list[tuple[str, str, list[float]]] = []
+    series: list[Series] = []
     local = select(runs, "local-only")
     if local:
         own: dict[int, list[float]] = defaultdict(list)
@@ -478,20 +508,9 @@ def plot_hospital_accuracy(runs: list[RunResult], out: Path) -> Path | None:
     if len(series) < 2:
         return None
     _style()
-    fig, ax = plt.subplots(figsize=(7, 4.0))
-    num_hospitals = len(series[0][2])
-    y = np.arange(num_hospitals)[::-1]
-    offsets = np.linspace(-0.27, 0.27, len(series))
-    for (label, color, values), dy in zip(series, offsets, strict=True):
-        ax.scatter(
-            values, y + dy, s=40, color=COLOR[color], edgecolor="white", linewidth=1, label=label, zorder=3
-        )
-    ax.set_yticks(y, [hospital_name(h) for h in range(num_hospitals)])
-    ax.set_xlim(0, 1.02)
-    ax.set_xlabel("Hospital accuracy (each Hospital's own held-out images), mean over seeds")
-    ax.grid(axis="x", color=GRID)
-    ax.grid(axis="y", visible=False)
-    ax.legend(loc="lower left", fontsize=8)
+    fig, ax = plt.subplots(figsize=(7.5, 3.9))
+    hospitals = [hospital_name(h) for h in range(len(series[0][2]))]
+    _grouped_bars(ax, hospitals, series, "Hospital accuracy (own held-out images)")
     fig.suptitle(
         "Per-Hospital accuracy, Non-IID: who gains from joining the Federation",
         x=0.02,
