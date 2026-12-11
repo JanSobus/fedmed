@@ -26,10 +26,3 @@ certs/
 .idea/
 .DS_Store
 Thumbs.db
-
-# Local agent setup: never versioned
-.claude/
-skills-lock.json
-CLAUDE.md
-docs/agents/
-.scratch/
