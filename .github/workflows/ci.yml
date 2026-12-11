@@ -15,4 +15,4 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
       - name: Git hooks (file hygiene, ruff, basedpyright, fast tests; see prek.toml)
-        run: uvx prek@0.4.13 run --all-files --show-diff-on-failure
+        run: uvx prek@0.6.1 run --all-files --show-diff-on-failure
