@@ -14,13 +14,11 @@ TINY_RUN: dict[str, str | float] = {
 }
 
 
-def port_is_free(port: int) -> bool:
+def nothing_listens_on(port: int) -> bool:
+    """No process accepts connections on `port`. (Binding it is no test: on Linux a port that
+    just carried connections stays unbindable for a while after every process has exited.)"""
     with socket.socket() as s:
-        try:
-            s.bind((deploy.HOST, port))
-        except OSError:
-            return False
-        return True
+        return s.connect_ex((deploy.HOST, port)) != 0
 
 
 def flags(command: list[str]) -> dict[str, str | None]:
@@ -76,7 +74,7 @@ def test_a_deployment_over_tls_writes_a_results_file_and_stops_every_process(
     assert run.config["engine"] == "deployment"
     assert [r.round for r in run.rounds] == [0, 1]
     assert set(run.rounds[1].budget_spent) == {"0", "1"}  # both Hospitals trained with DP
-    assert all(port_is_free(p) for p in (ports.server, ports.hospital(0), ports.hospital(1)))
+    assert all(nothing_listens_on(p) for p in (ports.server, ports.hospital(0), ports.hospital(1)))
 
 
 @pytest.mark.slow
