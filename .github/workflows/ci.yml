@@ -27,5 +27,5 @@ jobs:
           enable-cache: true
       - name: Install dependencies
         run: uv sync --locked
-      - name: SuperLink and SuperNodes over TLS, authenticated Hospitals, synthetic data
+      - name: Server and Hospitals as separate processes over TLS, unregistered Hospital refused (synthetic data)
         run: uv run pytest -m deployment -v

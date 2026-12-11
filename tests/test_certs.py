@@ -1,6 +1,10 @@
+import datetime as dt
 import ipaddress
+import stat
+import sys
 from pathlib import Path
 
+import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -43,3 +47,26 @@ def test_existing_credentials_are_kept_unless_forced(tmp_path: Path) -> None:
 
     certs.create(tmp_path, num_hospitals=3, force=True)
     assert all(f.read_bytes() != b for f, b in zip(files, before, strict=True))
+
+
+def test_an_expiring_server_certificate_is_renewed_and_hospital_keys_are_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(certs, "VALIDITY", dt.timedelta(hours=1))  # inside the renewal margin
+    created = certs.create(tmp_path, num_hospitals=1)
+    server, key = created.server_cert.read_bytes(), created.hospital_key(0).read_bytes()
+    monkeypatch.undo()
+
+    certs.create(tmp_path, num_hospitals=1)
+
+    assert created.server_cert.read_bytes() != server
+    assert created.hospital_key(0).read_bytes() == key  # registered Hospitals stay valid
+    renewed = x509.load_pem_x509_certificate(created.server_cert.read_bytes())
+    assert renewed.not_valid_after_utc > dt.datetime.now(dt.UTC) + dt.timedelta(days=7)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file permissions")
+def test_private_keys_are_readable_by_their_owner_only(tmp_path: Path) -> None:
+    created = certs.create(tmp_path, num_hospitals=1)
+    for private in (created.server_key, created.hospital_key(0)):
+        assert stat.S_IMODE(private.stat().st_mode) == 0o600

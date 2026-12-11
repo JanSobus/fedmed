@@ -67,7 +67,7 @@ def test_plots_on_an_empty_runs_folder_draws_only_the_split(tmp_path: Path, pypr
 
 def test_certs_creates_one_key_per_hospital_in_the_run_settings(tmp_path: Path, pyproject: Path) -> None:
     folder = tmp_path / "certs"
-    result = runner.invoke(cli.app, ["certs", "--folder", str(folder), "--config", str(pyproject)])
+    result = runner.invoke(cli.app, ["certs", "--certs", str(folder), "--config", str(pyproject)])
 
     assert result.exit_code == 0, result.output
     names = sorted(p.name for p in folder.iterdir())
@@ -75,7 +75,7 @@ def test_certs_creates_one_key_per_hospital_in_the_run_settings(tmp_path: Path, 
     assert names == sorted(["ca.crt", "server.crt", "server.key", *hospitals])
 
 
-type DeployCall = tuple[Path, Path, dict[str, str | float], Path]
+type DeployCall = tuple[Path, Path, dict[str, str | float], Path, int]
 
 
 @pytest.fixture
@@ -84,9 +84,14 @@ def deploy_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Deploy
     calls: list[DeployCall] = []
 
     def record(
-        project: Path, credentials: certs.Credentials, overrides: dict[str, str | float], work: Path
+        project: Path,
+        credentials: certs.Credentials,
+        overrides: dict[str, str | float],
+        work: Path,
+        *,
+        ports: deploy.Ports,
     ) -> Path:
-        calls.append((project, credentials.folder, overrides, work))
+        calls.append((project, credentials.folder, overrides, work, ports.server))
         return tmp_path / "result.json"
 
     monkeypatch.setattr(deploy, "run", record)
@@ -94,20 +99,20 @@ def deploy_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Deploy
     return calls
 
 
-def test_deploy_defaults_to_fedavg_at_epsilon_4_with_credentials_created(
+def test_deploy_defaults_to_epsilon_4_seed_0_with_credentials_created(
     deploy_calls: list[DeployCall], pyproject: Path, tmp_path: Path
 ) -> None:
     result = runner.invoke(cli.app, ["deploy", "--config", str(pyproject)])
 
     assert result.exit_code == 0, result.output
     expected = {
-        "strategy": "fedavg",
         "split": "non-iid",
         "epsilon": 4.0,
         "seed": 0,
         "runs-dir": "runs-deploy",
     }
-    assert deploy_calls == [(pyproject.parent, Path("certs"), expected, Path(".deploy"))]
+    default_port = deploy.Ports().server
+    assert deploy_calls == [(pyproject.parent, Path("certs"), expected, Path(".deploy"), default_port)]
     assert (tmp_path / "certs" / "hospital-d").exists()  # one key per Hospital in the run settings
 
 
@@ -123,3 +128,18 @@ def test_deploy_options_reach_the_run(deploy_calls: list[DeployCall], pyproject:
 
 def test_the_split_choices_match_the_results_vocabulary() -> None:
     assert tuple(cli.Split) == results.SPLITS
+
+
+def test_deploy_takes_any_run_config_override_and_a_server_port(
+    deploy_calls: list[DeployCall], pyproject: Path
+) -> None:
+    run_config = 'strategy="fedprox" epsilon=inf precision="float16" num-hospitals=3'
+    args = ["deploy", "--config", str(pyproject), "--run-config", run_config, "--port", "9555"]
+    result = runner.invoke(cli.app, args)
+
+    assert result.exit_code == 0, result.output
+    _, _, overrides, _, port = deploy_calls[0]
+    assert overrides["strategy"] == "fedprox"
+    assert overrides["epsilon"] == float("inf")
+    assert (overrides["precision"], overrides["num-hospitals"]) == ("float16", 3)
+    assert port == 9555

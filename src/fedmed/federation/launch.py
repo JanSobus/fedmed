@@ -1,8 +1,10 @@
 """Launching one Federation run with Flower's CLI (`flwr run`), for the sweep and the end-to-end test."""
 
 import os
+import re
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 type Overrides = dict[str, str | float]
@@ -17,6 +19,25 @@ def run_config(overrides: Overrides) -> str:
     return " ".join(f'{k}="{v}"' if isinstance(v, str) else f"{k}={v!r}" for k, v in overrides.items())
 
 
+def parse_run_config(text: str) -> Overrides:
+    """The inverse of `run_config`: `k=v` pairs with TOML values, as `flwr run --run-config` takes them."""
+    overrides: Overrides = {}
+    for key, value in re.findall(r'([\w-]+)=("[^"]*"|\S+)', text):
+        parsed: object = tomllib.loads(f"v = {value}")["v"]
+        if not isinstance(parsed, str | int | float):
+            raise ValueError(f"run-config value for {key} must be a string or a number, got {value}")
+        overrides[key] = parsed
+    return overrides
+
+
+def executable(name: str) -> str:
+    """The path of one of Flower's command-line programs in the project environment."""
+    found = shutil.which(name)
+    if found is None:
+        raise RuntimeError(f"{name} not found; run inside the project environment (`uv run ...`)")
+    return found
+
+
 def flwr_run(
     project: Path,
     overrides: Overrides,
@@ -25,9 +46,7 @@ def flwr_run(
     timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the Flower app in `project` once in simulation, with one SuperNode per Hospital."""
-    flwr = shutil.which("flwr")
-    if flwr is None:
-        raise RuntimeError("flwr CLI not found; run inside the project environment (`uv run ...`)")
+    flwr = executable("flwr")
     federation = f"num-supernodes={num_hospitals} client-resources-num-cpus={threads_per_hospital}"
     return subprocess.run(
         [
@@ -42,7 +61,8 @@ def flwr_run(
         ],
         env=os.environ | FLWR_ENV,
         capture_output=True,
-        text=True,
+        encoding="utf-8",  # Flower writes UTF-8 (FLWR_ENV); the Windows default is the code page
+        errors="replace",
         timeout=timeout,
         check=False,
     )

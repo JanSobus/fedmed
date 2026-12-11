@@ -83,6 +83,11 @@ def test_run_name_uses_the_settings_that_vary() -> None:
     )
     fedprox = config | {"strategy": "fedprox", "proximal-mu": 0.1, "epsilon": float("inf")}
     assert results.run_name(fedprox) == "federation-bloodmnist-non-iid-fedprox-mu0.1-epsinf-seed2"
+    # A Deployment never takes the name of the same configuration run as a Simulation.
+    simulated = config | {"epsilon": 4.0, "engine": "simulation"}
+    assert results.run_name(simulated) == "federation-bloodmnist-non-iid-fedavg-eps4-seed2"
+    deployed = config | {"epsilon": 4.0, "engine": "deployment"}
+    assert results.run_name(deployed) == "federation-deployment-bloodmnist-non-iid-fedavg-eps4-seed2"
 
 
 def test_cumulative_volume_and_volume_to_reach_a_target() -> None:

@@ -23,6 +23,11 @@ SPLIT_LABELS: dict[Split, str] = {"non-iid": "Non-IID", "iid": "IID"}
 STRATEGY_LABELS: dict[Strategy, str] = {"fedavg": "FedAvg", "fedprox": "FedProx"}
 
 
+def hospital_name(hospital: int) -> str:
+    """A Hospital as the README names it: 0 is Hospital A."""
+    return f"Hospital {chr(ord('A') + hospital)}"
+
+
 class RoundRecord(BaseModel):
     """Measurements taken at the end of one Round (by the Server) or, for a baseline, one epoch."""
 
@@ -147,7 +152,10 @@ def select(
 
 def run_name(config: dict[str, ConfigValue]) -> str:
     """A file-name-safe identifier for a run, built from the settings that vary."""
-    parts = [f"{config[k]}" for k in ("kind", "dataset", "split", "strategy") if k in config]
+    parts = [f"{config['kind']}"]
+    if config.get("engine") == "deployment":
+        parts.append("deployment")
+    parts += [f"{config[k]}" for k in ("dataset", "split", "strategy") if k in config]
     if config.get("strategy") == "fedprox":
         parts.append(f"mu{config['proximal-mu']:g}")
     if config.get("precision") == "float16":

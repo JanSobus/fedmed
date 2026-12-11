@@ -6,6 +6,7 @@ Demo credentials for one machine: the Server certificate is valid for `localhost
 
 import datetime as dt
 import ipaddress
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,7 +15,13 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from fedmed.results import hospital_name
+
+logger = logging.getLogger(__name__)
+
 VALIDITY = dt.timedelta(days=30)
+RENEW_WITHIN = dt.timedelta(days=1)
+"""A Server certificate this close to expiry is replaced, so a run never starts with one about to lapse."""
 
 
 @dataclass(frozen=True)
@@ -37,24 +44,34 @@ class Credentials:
 
     def hospital_key(self, hospital: int) -> Path:
         """The Hospital's private key, in OpenSSH format as Flower's SuperNode reads it."""
-        return self.folder / f"hospital-{chr(ord('a') + hospital)}"
+        return self.folder / hospital_name(hospital).lower().replace(" ", "-")
 
     def hospital_public_key(self, hospital: int) -> Path:
         """The public half, which the Server registers to let this Hospital in."""
         return self.hospital_key(hospital).with_suffix(".pub")
 
+    def server_cert_is_current(self) -> bool:
+        """Whether the CA and the Server certificate exist and the certificate is not about to expire."""
+        if not all(f.exists() for f in (self.ca_cert, self.server_cert, self.server_key)):
+            return False
+        cert = x509.load_pem_x509_certificate(self.server_cert.read_bytes())
+        return cert.not_valid_after_utc > dt.datetime.now(dt.UTC) + RENEW_WITHIN
+
 
 def create(folder: Path, num_hospitals: int, force: bool = False) -> Credentials:
     """Create the CA, the Server certificate and one key pair per Hospital in `folder`.
 
-    Files that exist are kept, so registered Hospital keys stay valid, unless `force`. The
-    CA's private key is not stored: it signs the Server certificate once, so nobody can
-    issue another certificate the Hospitals would trust.
+    Files that exist are kept, so registered Hospital keys stay valid, unless `force`; a
+    Server certificate close to expiry is replaced with a new CA, which leaves the Hospital
+    keys valid because they are not signed by the CA. The CA's private key is not stored:
+    it signs the Server certificate once, so nobody can issue another certificate the
+    Hospitals would trust. Private keys are readable by their owner only.
     """
     credentials = Credentials(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    server_files = (credentials.ca_cert, credentials.server_cert, credentials.server_key)
-    if force or not all(f.exists() for f in server_files):
+    if force or not credentials.server_cert_is_current():
+        if credentials.server_cert.exists() and not force:
+            logger.info("Server certificate missing parts or about to expire: issuing a new one")
         ca_key = ec.generate_private_key(ec.SECP384R1())
         ca_name = _name("fedmed certificate authority")
         ca = _certificate(ca_name, ca_name, ca_key.public_key(), ca_key, is_ca=True)
@@ -62,20 +79,29 @@ def create(folder: Path, num_hospitals: int, force: bool = False) -> Credentials
         server = _certificate(_name("localhost"), ca_name, server_key.public_key(), ca_key, is_ca=False)
         credentials.ca_cert.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
         credentials.server_cert.write_bytes(server.public_bytes(serialization.Encoding.PEM))
-        credentials.server_key.write_bytes(_pem(server_key))
+        _write_private(credentials.server_key, _pem(server_key))
     for hospital in range(num_hospitals):
         if credentials.hospital_key(hospital).exists() and not force:
             continue
         key = ec.generate_private_key(ec.SECP384R1())
-        credentials.hospital_key(hospital).write_bytes(
+        _write_private(
+            credentials.hospital_key(hospital),
             key.private_bytes(
                 serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, serialization.NoEncryption()
-            )
+            ),
         )
         credentials.hospital_public_key(hospital).write_bytes(
             key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
         )
     return credentials
+
+
+def _write_private(path: Path, data: bytes) -> None:
+    """Write a private key readable by its owner only (on POSIX; Windows ignores the mode)."""
+    path.unlink(missing_ok=True)
+    path.touch(mode=0o600)
+    path.chmod(0o600)  # touch's mode is masked by the umask
+    path.write_bytes(data)
 
 
 def _name(common_name: str) -> x509.Name:

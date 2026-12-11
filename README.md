@@ -127,7 +127,7 @@ Every result above comes from a **Simulation**: one program, no network. A **Dep
 - **Only known Hospitals join.** Each Hospital signs in with its own **Hospital key** (an elliptic-curve key pair). The Server admits only keys registered in advance, so an outsider can neither contribute updates nor receive the shared model. CI checks this: a Hospital with an unregistered key is refused, and the registered ones still train.
 - **The same code.** Nothing in the `ServerApp` or `ClientApp` changes; a run setting only records which engine ran it. [ADR 0003](docs/adr/0003-tls-deployment-beside-simulation.md) records the design.
 
-`uv run fedmed deploy` does it all in one command: it creates the credentials on first use, starts the Server and four Hospitals, registers the Hospital keys, runs one Federation and stops every process. Underneath, each party runs one Flower command, which is what separate machines would run:
+`uv run fedmed deploy` does it all in one command: it creates the credentials on first use, starts the Server and four Hospitals, registers the Hospital keys, runs one Federation and stops every process. It runs FedAvg at ε = 4 by default; `--run-config` takes any other run setting in `flwr run` syntax, e.g. `--run-config 'strategy="fedprox" epsilon=inf'`. Underneath, each party runs one Flower command, which is what separate machines would run:
 
 ```bash
 # The Server: TLS on, and only registered Hospital keys admitted
@@ -138,9 +138,10 @@ flower-superlink --ssl-ca-certfile certs/ca.crt --ssl-certfile certs/server.crt 
 flwr supernode register certs/hospital-a.pub fedmed
 # Each Hospital: verify the Server against the CA, sign in with its own key
 flower-supernode --superlink 127.0.0.1:9443 --root-certificates certs/ca.crt \
-    --auth-supernode-private-key certs/hospital-a --node-config "partition-id=0 num-partitions=4"
+    --auth-supernode-private-key certs/hospital-a --node-config "partition-id=0 num-partitions=4" \
+    --port 9500   # a local port of its own; on one machine each Hospital needs a different one
 # Start the run on the Federation
-flwr run . fedmed
+flwr run . fedmed --stream
 ```
 
 Here one command creates every key for convenience. Across real hospitals, each Hospital would generate its own key pair and send only the public half to the Server.

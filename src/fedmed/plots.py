@@ -41,6 +41,7 @@ from fedmed.results import (
     RunResult,
     Split,
     cumulative_mb,
+    hospital_name,
     mb_to_reach,
     read_all,
     select,
@@ -62,10 +63,6 @@ COLOR = {
     "float16": CATEGORICAL[6],
 }
 """One colour per series, the same in every figure."""
-
-
-def hospital_name(hospital: int) -> str:
-    return f"Hospital {chr(ord('A') + hospital)}"
 
 
 def split_title(split: Split, alpha: float) -> str:

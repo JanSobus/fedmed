@@ -13,7 +13,8 @@ from typer.models import OptionInfo
 
 from fedmed import baselines, logs, plots, results, sweep
 from fedmed.federation import certs, deploy
-from fedmed.federation.launch import Overrides
+from fedmed.federation.deploy import Ports
+from fedmed.federation.launch import Overrides, parse_run_config
 from fedmed.federation.settings import RunSettings
 
 logger = logging.getLogger(__name__)
@@ -143,6 +144,7 @@ def run_plots(
 CertsFolder = Annotated[
     Path,
     option(
+        "--certs",
         help="folder of the CA, Server certificate and Hospital keys",
         default=lambda: Path("certs"),
         shown="certs",
@@ -174,19 +176,20 @@ def run_deploy(
     num_rounds: Annotated[
         int | None, option(help="Rounds (default: the run settings)", default=lambda: None, shown="20")
     ],
+    run_config: Annotated[
+        str,
+        option(
+            help="any other run setting, as for `flwr run`, e.g. 'strategy=\"fedprox\" epsilon=inf'",
+            default=lambda: "",
+            shown="none",
+        ),
+    ],
+    port: Annotated[int, option(help="the Server's port", default=lambda: Ports().server, shown="9443")],
     runs_dir: Annotated[
         Path,
         option(help="folder of the results file", default=lambda: Path("runs-deploy"), shown="runs-deploy"),
     ],
-    certs_folder: Annotated[
-        Path,
-        option(
-            "--certs",
-            help="CA, Server certificate and Hospital keys; created if missing",
-            default=lambda: Path("certs"),
-            shown="certs",
-        ),
-    ],
+    folder: CertsFolder,
     work: Annotated[
         Path,
         option(
@@ -197,9 +200,11 @@ def run_deploy(
     ],
     config: Config,
 ) -> None:
-    """Run one FedAvg Federation as a Deployment: separate processes, TLS, authenticated Hospitals."""
+    """Run one Federation as a Deployment: separate processes, TLS, authenticated Hospitals.
+
+    Certificates and Hospital keys are created on first use.
+    """
     overrides: Overrides = {
-        "strategy": "fedavg",
         "split": split.value,
         "epsilon": epsilon,
         "seed": seed,
@@ -207,10 +212,11 @@ def run_deploy(
     }
     if num_rounds is not None:
         overrides["num-rounds"] = num_rounds
-    settings = RunSettings.from_pyproject(config, **overrides)
-    credentials = certs.create(certs_folder, settings.num_hospitals)
+    overrides |= parse_run_config(run_config)
+    settings = RunSettings.from_pyproject(config, **overrides)  # a bad setting fails here, before any process
+    credentials = certs.create(folder, settings.num_hospitals)
     start = time.monotonic()
-    path = deploy.run(config.parent, credentials, overrides, work)
+    path = deploy.run(config.parent, credentials, overrides, work, ports=Ports(server=port))
     logger.info("wrote %s (%.0f s); process logs in %s", path, time.monotonic() - start, work / "logs")
 
 
