@@ -1,4 +1,4 @@
-"""Command-line entry points: `fedmed baselines`, `fedmed sweep` and `fedmed plots`."""
+"""Command-line entry points: `fedmed baselines`, `sweep`, `plots`, `certs` and `deploy`."""
 
 import logging
 import time
@@ -12,7 +12,8 @@ import typer
 from typer.models import OptionInfo
 
 from fedmed import baselines, logs, plots, results, sweep
-from fedmed.federation import certs
+from fedmed.federation import certs, deploy
+from fedmed.federation.launch import Overrides
 from fedmed.federation.settings import RunSettings
 
 logger = logging.getLogger(__name__)
@@ -160,6 +161,57 @@ def run_certs(
     settings = RunSettings.from_pyproject(config)
     created = certs.create(folder, settings.num_hospitals, force)
     logger.info("credentials for %d Hospitals in %s", settings.num_hospitals, created.folder)
+
+
+@app.command("deploy")
+def run_deploy(
+    *,
+    epsilon: Annotated[
+        float, option(help="Privacy budget per Hospital; inf turns DP off", default=lambda: 4.0, shown="4")
+    ],
+    split: Annotated[Split, option(help="Hospital split", default=lambda: Split.NON_IID, shown="non-iid")],
+    seed: Annotated[int, option(help="training seed", default=lambda: 0, shown="0")],
+    num_rounds: Annotated[
+        int | None, option(help="Rounds (default: the run settings)", default=lambda: None, shown="20")
+    ],
+    runs_dir: Annotated[
+        Path,
+        option(help="folder of the results file", default=lambda: Path("runs-deploy"), shown="runs-deploy"),
+    ],
+    certs_folder: Annotated[
+        Path,
+        option(
+            "--certs",
+            help="CA, Server certificate and Hospital keys; created if missing",
+            default=lambda: Path("certs"),
+            shown="certs",
+        ),
+    ],
+    work: Annotated[
+        Path,
+        option(
+            help="the Deployment's Flower settings and process logs",
+            default=lambda: Path(".deploy"),
+            shown=".deploy",
+        ),
+    ],
+    config: Config,
+) -> None:
+    """Run one FedAvg Federation as a Deployment: separate processes, TLS, authenticated Hospitals."""
+    overrides: Overrides = {
+        "strategy": "fedavg",
+        "split": split.value,
+        "epsilon": epsilon,
+        "seed": seed,
+        "runs-dir": runs_dir.as_posix(),
+    }
+    if num_rounds is not None:
+        overrides["num-rounds"] = num_rounds
+    settings = RunSettings.from_pyproject(config, **overrides)
+    credentials = certs.create(certs_folder, settings.num_hospitals)
+    start = time.monotonic()
+    path = deploy.run(config.parent, credentials, overrides, work)
+    logger.info("wrote %s (%.0f s); process logs in %s", path, time.monotonic() - start, work / "logs")
 
 
 def main() -> None:

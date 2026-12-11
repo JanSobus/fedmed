@@ -21,6 +21,9 @@ certs/
 *.crt
 *.csr
 
+# Deployment: Flower settings and process logs
+.deploy/
+
 # Editors / OS
 .vscode/
 .idea/

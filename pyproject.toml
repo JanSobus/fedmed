@@ -58,6 +58,7 @@ learning-rate = 0.05
 momentum = 0.9
 threads-per-hospital = 4
 runs-dir = "runs"
+engine = "simulation"         # recorded only; `fedmed deploy` sets "deployment"
 
 [tool.ruff]
 line-length = 110
@@ -84,7 +85,10 @@ filterwarnings = [
     "ignore:Secure RNG turned off:UserWarning",  # research mode; see README limitations
     "ignore:Full backward hook is firing:UserWarning",
 ]
-markers = ["slow: starts Flower's simulation engine (deselect with -m 'not slow')"]
+markers = [
+    "slow: starts Flower's simulation or deployment engine (deselect with -m 'not slow')",
+    "deployment: runs a Deployment over TLS (CI's deployment job selects these)",
+]
 
 # CPU-only PyTorch wheels everywhere: the Linux wheels on PyPI bundle CUDA (several GB),
 # which CI doesn't need. On Windows the PyPI wheels are already CPU-only.

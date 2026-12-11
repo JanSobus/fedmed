@@ -4,6 +4,7 @@ import pytest
 from typer.testing import CliRunner
 
 from fedmed import cli, results, sweep
+from fedmed.federation import certs, deploy
 
 runner = CliRunner()
 
@@ -22,10 +23,10 @@ def sweep_calls(monkeypatch: pytest.MonkeyPatch) -> list[SweepCall]:
     return calls
 
 
-def test_help_lists_the_three_commands() -> None:
+def test_help_lists_every_command() -> None:
     result = runner.invoke(cli.app, ["--help"])
     assert result.exit_code == 0
-    for command in ("baselines", "sweep", "plots"):
+    for command in ("baselines", "sweep", "plots", "certs", "deploy"):
         assert command in result.output
 
 
@@ -72,6 +73,52 @@ def test_certs_creates_one_key_per_hospital_in_the_run_settings(tmp_path: Path, 
     names = sorted(p.name for p in folder.iterdir())
     hospitals = [f"hospital-{h}{ext}" for h in "abcd" for ext in ("", ".pub")]
     assert names == sorted(["ca.crt", "server.crt", "server.key", *hospitals])
+
+
+type DeployCall = tuple[Path, Path, dict[str, str | float], Path]
+
+
+@pytest.fixture
+def deploy_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[DeployCall]:
+    """Replaces the Deployment with a recorder of what the CLI asks it to run."""
+    calls: list[DeployCall] = []
+
+    def record(
+        project: Path, credentials: certs.Credentials, overrides: dict[str, str | float], work: Path
+    ) -> Path:
+        calls.append((project, credentials.folder, overrides, work))
+        return tmp_path / "result.json"
+
+    monkeypatch.setattr(deploy, "run", record)
+    monkeypatch.chdir(tmp_path)  # credentials are created in the working folder
+    return calls
+
+
+def test_deploy_defaults_to_fedavg_at_epsilon_4_with_credentials_created(
+    deploy_calls: list[DeployCall], pyproject: Path, tmp_path: Path
+) -> None:
+    result = runner.invoke(cli.app, ["deploy", "--config", str(pyproject)])
+
+    assert result.exit_code == 0, result.output
+    expected = {
+        "strategy": "fedavg",
+        "split": "non-iid",
+        "epsilon": 4.0,
+        "seed": 0,
+        "runs-dir": "runs-deploy",
+    }
+    assert deploy_calls == [(pyproject.parent, Path("certs"), expected, Path(".deploy"))]
+    assert (tmp_path / "certs" / "hospital-d").exists()  # one key per Hospital in the run settings
+
+
+def test_deploy_options_reach_the_run(deploy_calls: list[DeployCall], pyproject: Path) -> None:
+    args = ["deploy", "--config", str(pyproject), "--epsilon", "inf", "--split", "iid", "--seed", "2"]
+    result = runner.invoke(cli.app, [*args, "--num-rounds", "3"])
+
+    assert result.exit_code == 0, result.output
+    overrides = deploy_calls[0][2]
+    assert overrides["epsilon"] == float("inf")
+    assert (overrides["split"], overrides["seed"], overrides["num-rounds"]) == ("iid", 2, 3)
 
 
 def test_the_split_choices_match_the_results_vocabulary() -> None:

@@ -23,7 +23,7 @@ from pydantic import (
 
 from fedmed import privacy, results
 from fedmed.data import DatasetName, HospitalData, hospital_data
-from fedmed.results import Precision, RunKind, Split, Strategy
+from fedmed.results import Engine, Precision, RunKind, Split, Strategy
 
 
 class RunSettings(BaseModel):
@@ -53,6 +53,8 @@ class RunSettings(BaseModel):
     momentum: float = Field(ge=0.0, lt=1.0)
     threads_per_hospital: PositiveInt
     runs_dir: str
+    engine: Engine = "simulation"
+    """Recorded only: `fedmed deploy` sets it, so a results file says how its run was executed."""
 
     @property
     def split_alpha(self) -> float | None:

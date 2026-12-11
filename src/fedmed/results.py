@@ -15,6 +15,8 @@ type Split = Literal["non-iid", "iid"]
 type Strategy = Literal["fedavg", "fedprox"]
 type Precision = Literal["float32", "float16"]
 """Numeric precision of Hospital updates on the Uplink (Update compression)."""
+type Engine = Literal["simulation", "deployment"]
+"""How a Federation ran: in one process (Simulation) or as separate processes over TLS (Deployment)."""
 
 SPLITS: tuple[Split, ...] = ("non-iid", "iid")
 SPLIT_LABELS: dict[Split, str] = {"non-iid": "Non-IID", "iid": "IID"}
