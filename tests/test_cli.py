@@ -47,11 +47,21 @@ def test_an_unknown_split_is_rejected() -> None:
     assert result.exit_code != 0
 
 
-def test_plots_on_an_empty_runs_folder_writes_nothing_and_succeeds(tmp_path: Path, pyproject: Path) -> None:
-    out = tmp_path / "figures"
-    args = ["plots", "--runs-dir", str(tmp_path), "--out", str(out), "--config", str(pyproject)]
+def test_plots_on_an_empty_runs_folder_draws_only_the_split(tmp_path: Path, pyproject: Path) -> None:
+    # The split figure comes from the data: use the synthetic dataset, so no download is needed.
+    config = tmp_path / "pyproject.toml"
+    default = 'dataset = "bloodmnist"'
+    text = pyproject.read_text(encoding="utf-8")
+    assert default in text
+    config.write_text(text.replace(default, 'dataset = "synthetic"'), encoding="utf-8")
+    runs, out = tmp_path / "runs", tmp_path / "figures"
+    runs.mkdir()
+
+    args = ["plots", "--runs-dir", str(runs), "--out", str(out), "--config", str(config)]
     result = runner.invoke(cli.app, args)
+
     assert result.exit_code == 0, result.output
+    assert [p.name for p in out.iterdir()] == ["hospital-split.png"]
 
 
 def test_the_split_choices_match_the_results_vocabulary() -> None:
