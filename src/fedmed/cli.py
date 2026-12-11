@@ -12,6 +12,7 @@ import typer
 from typer.models import OptionInfo
 
 from fedmed import baselines, logs, plots, results, sweep
+from fedmed.federation import certs
 from fedmed.federation.settings import RunSettings
 
 logger = logging.getLogger(__name__)
@@ -136,6 +137,29 @@ def run_plots(
     settings = RunSettings.from_pyproject(config)
     for path in plots.plot_all(runs_dir, out, settings):
         logger.info("wrote %s", path)
+
+
+CertsFolder = Annotated[
+    Path,
+    option(
+        help="folder of the CA, Server certificate and Hospital keys",
+        default=lambda: Path("certs"),
+        shown="certs",
+    ),
+]
+
+
+@app.command("certs")
+def run_certs(
+    *,
+    folder: CertsFolder,
+    config: Config,
+    force: Annotated[bool, option(help="replace existing certificates and keys")] = False,
+) -> None:
+    """Create the TLS certificates and one Hospital key per Hospital for `fedmed deploy`."""
+    settings = RunSettings.from_pyproject(config)
+    created = certs.create(folder, settings.num_hospitals, force)
+    logger.info("credentials for %d Hospitals in %s", settings.num_hospitals, created.folder)
 
 
 def main() -> None:

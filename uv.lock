@@ -560,6 +560,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "codecarbon" },
+    { name = "cryptography" },
     { name = "flwr", extra = ["simulation"] },
     { name = "matplotlib" },
     { name = "medmnist" },
@@ -580,6 +581,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "codecarbon", specifier = ">=3.3.3" },
+    { name = "cryptography", specifier = ">=50.0.2" },
     { name = "flwr", extras = ["simulation"], specifier = ">=1.45" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "medmnist", specifier = ">=3.0.2" },

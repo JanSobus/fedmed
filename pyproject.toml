@@ -7,6 +7,7 @@ license = { file = "LICENSE" }
 requires-python = ">=3.12"
 dependencies = [
     "codecarbon>=3.3.3",
+    "cryptography>=50.0.2",
     "flwr[simulation]>=1.45",
     "matplotlib>=3.11.2",
     "medmnist>=3.0.2",

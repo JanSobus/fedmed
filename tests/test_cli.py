@@ -64,5 +64,15 @@ def test_plots_on_an_empty_runs_folder_draws_only_the_split(tmp_path: Path, pypr
     assert [p.name for p in out.iterdir()] == ["hospital-split.png"]
 
 
+def test_certs_creates_one_key_per_hospital_in_the_run_settings(tmp_path: Path, pyproject: Path) -> None:
+    folder = tmp_path / "certs"
+    result = runner.invoke(cli.app, ["certs", "--folder", str(folder), "--config", str(pyproject)])
+
+    assert result.exit_code == 0, result.output
+    names = sorted(p.name for p in folder.iterdir())
+    hospitals = [f"hospital-{h}{ext}" for h in "abcd" for ext in ("", ".pub")]
+    assert names == sorted(["ca.crt", "server.crt", "server.key", *hospitals])
+
+
 def test_the_split_choices_match_the_results_vocabulary() -> None:
     assert tuple(cli.Split) == results.SPLITS
