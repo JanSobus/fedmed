@@ -77,7 +77,7 @@ _Avoid_: Isolated training, silo model, lower bound (as a name)
 ### Privacy
 
 **Patient**:
-The individual whose single image record is protected by **Patient-level DP**.
+The individual whose data **Patient-level DP** protects. BloodMNIST has no patient IDs, so this project treats each image as one Patient's record; a person with k images is protected at about k·ε.
 _Avoid_: Sample, record, example (when talking about privacy)
 
 **Patient-level DP**:

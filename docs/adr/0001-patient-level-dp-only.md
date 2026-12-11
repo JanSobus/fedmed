@@ -5,4 +5,5 @@ The privacy guarantee this project claims is **Patient-level DP**: each **Hospit
 ## Consequences
 
 - ε is reported per Hospital, not per Federation.
+- DP-SGD clips and noises per image. BloodMNIST has no patient IDs, so each image stands for one Patient; a person with k images gets about k·ε. With patient IDs, per-patient sampling and clipping (user-level DP-SGD) would give the guarantee directly.
 - Training is split across Rounds, so the noise multiplier is fixed up front for the total number of local steps, and the accountant state must persist between Rounds.
