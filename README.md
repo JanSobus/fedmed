@@ -222,23 +222,23 @@ tests/              pytest suite
 
 BloodMNIST is licensed CC BY 4.0. The dataset is downloaded at runtime and never committed. If you use these results, please cite the data:
 
-- <a id="ref-yang2023"></a>Yang, J., Shi, R., Wei, D., Liu, Z., Zhao, L., Ke, B., Pfister, H., Ni, B. [*MedMNIST v2 – A large-scale lightweight benchmark for 2D and 3D biomedical image classification.*](https://doi.org/10.1038/s41597-022-01721-8) Scientific Data (2023).
-- <a id="ref-acevedo2020"></a>Acevedo, A., Merino, A., Alférez, S., Molina, Á., Boldú, L., Rodellar, J. [*A dataset of microscopic peripheral blood cell images for development of automatic recognition systems.*](https://doi.org/10.1016/j.dib.2020.105474) Data in Brief 30, 105474 (2020).
+- Yang<a id="ref-yang2023"></a>, J., Shi, R., Wei, D., Liu, Z., Zhao, L., Ke, B., Pfister, H., Ni, B. [*MedMNIST v2 – A large-scale lightweight benchmark for 2D and 3D biomedical image classification.*](https://doi.org/10.1038/s41597-022-01721-8) Scientific Data (2023).
+- Acevedo<a id="ref-acevedo2020"></a>, A., Merino, A., Alférez, S., Molina, Á., Boldú, L., Rodellar, J. [*A dataset of microscopic peripheral blood cell images for development of automatic recognition systems.*](https://doi.org/10.1016/j.dib.2020.105474) Data in Brief 30, 105474 (2020).
 
 Methods and tools:
 
-- <a id="ref-mcmahan2017"></a>McMahan, B. et al. [*Communication-Efficient Learning of Deep Networks from Decentralized Data.*](https://arxiv.org/abs/1602.05629) AISTATS 2017. (FedAvg)
-- <a id="ref-li2020"></a>Li, T. et al. [*Federated Optimization in Heterogeneous Networks.*](https://arxiv.org/abs/1812.06127) MLSys 2020. (FedProx)
-- <a id="ref-hsu2019"></a>Hsu, T.-M. H., Qi, H., Brown, M. [*Measuring the Effects of Non-Identical Data Distribution for Federated Visual Classification.*](https://arxiv.org/abs/1909.06335) arXiv (2019). (Dirichlet split)
-- <a id="ref-abadi2016"></a>Abadi, M. et al. [*Deep Learning with Differential Privacy.*](https://arxiv.org/abs/1607.00133) CCS 2016. (DP-SGD)
-- <a id="ref-papernot2021"></a>Papernot, N., Thakurta, A., Song, S., Chien, S., Erlingsson, Ú. [*Tempered Sigmoid Activations for Deep Learning with Differential Privacy.*](https://arxiv.org/abs/2007.14191) AAAI 2021. (model architecture)
-- <a id="ref-tramer2021"></a>Tramèr, F., Boneh, D. [*Differentially Private Learning Needs Better Features (or Much More Data).*](https://arxiv.org/abs/2011.11660) ICLR 2021.
-- <a id="ref-bagdasaryan2019"></a>Bagdasaryan, E., Poursaeed, O., Shmatikov, V. [*Differential Privacy Has Disparate Impact on Model Accuracy.*](https://arxiv.org/abs/1905.12101) NeurIPS 2019.
-- <a id="ref-zhu2019"></a>Zhu, L., Liu, Z., Han, S. [*Deep Leakage from Gradients.*](https://arxiv.org/abs/1906.08935) NeurIPS 2019.
-- <a id="ref-bonawitz2017"></a>Bonawitz, K. et al. [*Practical Secure Aggregation for Privacy-Preserving Machine Learning.*](https://eprint.iacr.org/2017/281) CCS 2017.
-- <a id="ref-bell2020"></a>Bell, J. H. et al. [*Secure Single-Server Aggregation with (Poly)Logarithmic Overhead.*](https://eprint.iacr.org/2020/704) CCS 2020. (SecAgg+)
-- <a id="ref-beutel2020"></a>Beutel, D. J. et al. [*Flower: A Friendly Federated Learning Research Framework.*](https://arxiv.org/abs/2007.14390) arXiv (2020).
-- <a id="ref-yousefpour2021"></a>Yousefpour, A. et al. [*Opacus: User-Friendly Differential Privacy Library in PyTorch.*](https://arxiv.org/abs/2109.12298) arXiv (2021).
+- McMahan<a id="ref-mcmahan2017"></a>, B. et al. [*Communication-Efficient Learning of Deep Networks from Decentralized Data.*](https://arxiv.org/abs/1602.05629) AISTATS 2017. (FedAvg)
+- Li<a id="ref-li2020"></a>, T. et al. [*Federated Optimization in Heterogeneous Networks.*](https://arxiv.org/abs/1812.06127) MLSys 2020. (FedProx)
+- Hsu<a id="ref-hsu2019"></a>, T.-M. H., Qi, H., Brown, M. [*Measuring the Effects of Non-Identical Data Distribution for Federated Visual Classification.*](https://arxiv.org/abs/1909.06335) arXiv (2019). (Dirichlet split)
+- Abadi<a id="ref-abadi2016"></a>, M. et al. [*Deep Learning with Differential Privacy.*](https://arxiv.org/abs/1607.00133) CCS 2016. (DP-SGD)
+- Papernot<a id="ref-papernot2021"></a>, N., Thakurta, A., Song, S., Chien, S., Erlingsson, Ú. [*Tempered Sigmoid Activations for Deep Learning with Differential Privacy.*](https://arxiv.org/abs/2007.14191) AAAI 2021. (model architecture)
+- Tramèr<a id="ref-tramer2021"></a>, F., Boneh, D. [*Differentially Private Learning Needs Better Features (or Much More Data).*](https://arxiv.org/abs/2011.11660) ICLR 2021.
+- Bagdasaryan<a id="ref-bagdasaryan2019"></a>, E., Poursaeed, O., Shmatikov, V. [*Differential Privacy Has Disparate Impact on Model Accuracy.*](https://arxiv.org/abs/1905.12101) NeurIPS 2019.
+- Zhu<a id="ref-zhu2019"></a>, L., Liu, Z., Han, S. [*Deep Leakage from Gradients.*](https://arxiv.org/abs/1906.08935) NeurIPS 2019.
+- Bonawitz<a id="ref-bonawitz2017"></a>, K. et al. [*Practical Secure Aggregation for Privacy-Preserving Machine Learning.*](https://eprint.iacr.org/2017/281) CCS 2017.
+- Bell<a id="ref-bell2020"></a>, J. H. et al. [*Secure Single-Server Aggregation with (Poly)Logarithmic Overhead.*](https://eprint.iacr.org/2020/704) CCS 2020. (SecAgg+)
+- Beutel<a id="ref-beutel2020"></a>, D. J. et al. [*Flower: A Friendly Federated Learning Research Framework.*](https://arxiv.org/abs/2007.14390) arXiv (2020).
+- Yousefpour<a id="ref-yousefpour2021"></a>, A. et al. [*Opacus: User-Friendly Differential Privacy Library in PyTorch.*](https://arxiv.org/abs/2109.12298) arXiv (2021).
 - CodeCarbon, [github.com/mlco2/codecarbon](https://github.com/mlco2/codecarbon) (version 3.3).
 
 ## Licence
