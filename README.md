@@ -1,6 +1,6 @@
 # FedMed: federated learning across hospitals, with patient-level privacy
 
-Four simulated **Hospitals** train one blood-cell classifier together without any patient image leaving its Hospital. The project measures what that costs and what it buys, along the four axes a production platform has to weigh: **model utility, patient privacy, communication volume and energy use**. The experiments use [Flower](https://flower.ai) 1.45 ([Beutel et al. 2020](#ref-beutel2020)) for the federation, [Opacus](https://opacus.ai) ([Yousefpour et al. 2021](#ref-yousefpour2021)) for training with differential privacy (DP) through DP-SGD (differentially private stochastic gradient descent) and [CodeCarbon](https://codecarbon.io) for energy. The data is [BloodMNIST](https://medmnist.com) (17,092 microscope images, 8 cell types) split unevenly across the Hospitals, as real hospitals' case mixes are. Everything runs on a laptop CPU, and one command per step reproduces every number below.
+Four simulated **Hospitals** train one blood-cell classifier together without any patient image leaving its Hospital. The project measures what that costs and what it buys, along the four axes a production platform has to weigh: **model utility, patient privacy, communication volume and energy use**. The experiments use [Flower](https://flower.ai) 1.45 ([Beutel et al. 2020](#ref-beutel2020)) for the federation, [Opacus](https://opacus.ai) ([Yousefpour et al. 2021](#ref-yousefpour2021)) for training with differential privacy (DP) through DP-SGD (differentially private stochastic gradient descent) and [CodeCarbon](https://codecarbon.io) for energy. The data is [BloodMNIST](https://medmnist.com) (17,092 microscope images, 8 cell types) split unevenly across the Hospitals, as real hospitals' case mixes are. Everything runs on a laptop CPU, and one command per step reproduces every number below. The same code also runs as a **Deployment**: the Server and each Hospital as separate processes, talking over TLS, with only registered Hospitals admitted.
 
 The terms used throughout (Hospital, Server, Round, Patient-level DP, Privacy budget, …) are defined in [GLOSSARY.md](GLOSSARY.md).
 
@@ -119,6 +119,44 @@ The same energy produces very different emissions depending on the grid. Switzer
 
 Grid intensities from CodeCarbon's country table (g CO₂-eq/kWh): Switzerland 39, Spain 154, Italy 285, Belgium 150. The full table is in [docs/figures/energy-co2.md](docs/figures/energy-co2.md). The absolute numbers are tiny because this is a laptop-scale experiment; the ratios are the point.
 
+## Deployment: separate processes, TLS and Hospital keys
+
+Every result above comes from a **Simulation**: one program, no network. A **Deployment** runs the same `ServerApp` and `ClientApp` the way a real federation would: the Server as Flower's SuperLink and each Hospital as its own SuperNode process, here all on one machine.
+
+- **Encrypted connections.** All traffic uses TLS. `fedmed certs` creates a certificate authority (CA) and a Server certificate signed by it; each Hospital checks the Server's certificate against the CA, so it only sends its updates to the real Server.
+- **Only known Hospitals join.** Each Hospital signs in with its own **Hospital key** (an elliptic-curve key pair). The Server admits only keys registered in advance, so an outsider can neither contribute updates nor receive the shared model. CI checks this: a Hospital with an unregistered key is refused, and the registered ones still train.
+- **The same code.** Nothing in the `ServerApp` or `ClientApp` changes; a run setting only records which engine ran it. [ADR 0003](docs/adr/0003-tls-deployment-beside-simulation.md) records the design.
+
+`uv run fedmed deploy` does it all in one command: it creates the credentials on first use, starts the Server and four Hospitals, registers the Hospital keys, runs one Federation and stops every process. Underneath, each party runs one Flower command, which is what separate machines would run:
+
+```bash
+# The Server: TLS on, and only registered Hospital keys admitted
+flower-superlink --ssl-ca-certfile certs/ca.crt --ssl-certfile certs/server.crt \
+    --ssl-keyfile certs/server.key --enable-supernode-auth --port 9443
+# Register each Hospital's public key with the Server ("fedmed" is a connection in
+# Flower's config.toml: the Server's address and the CA; `fedmed deploy` writes it)
+flwr supernode register certs/hospital-a.pub fedmed
+# Each Hospital: verify the Server against the CA, sign in with its own key
+flower-supernode --superlink 127.0.0.1:9443 --root-certificates certs/ca.crt \
+    --auth-supernode-private-key certs/hospital-a --node-config "partition-id=0 num-partitions=4"
+# Start the run on the Federation
+flwr run . fedmed
+```
+
+Here one command creates every key for convenience. Across real hospitals, each Hospital would generate its own key pair and send only the public half to the Server.
+
+The same configuration (FedAvg, Non-IID, ε = 4, seed 0, 20 Rounds) in both engines:
+
+| | Simulation | Deployment |
+|---|---|---|
+| Global accuracy | 0.764 | 0.763 |
+| ε spent per Hospital (target 4) | 3.990–4.000 | 3.990–4.000 |
+| Communication volume | 46.5 MB | 46.5 MB |
+| Wall-clock | 69 s | 471 s |
+| Energy | 0.99 Wh | 6.50 Wh |
+
+The model, the privacy spent and the payload are the same; the 0.001 accuracy difference is run-to-run noise (see *Limitations*). The cost is not. The deployment engine starts a fresh Hospital process for every message, 40 per Hospital in this run, and each one loads PyTorch and the Hospital's images again, while the simulation keeps its Hospitals running. How much of the extra time is TLS itself would need the same Deployment without TLS, which this project does not run.
+
 ## Reproduce
 
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.12+. Tested natively on Windows 11 (Intel Core Ultra 7, 16 threads, CPU only); CI runs the fast tests on Linux.
@@ -128,6 +166,7 @@ uv sync
 uv run fedmed baselines   # Centralized and Local-only, both splits, 3 seeds (~6 min)
 uv run fedmed sweep       # every Federation configuration, 3 seeds (~39 min)
 uv run fedmed plots       # all figures and tables in docs/figures/ from runs/*.json
+uv run fedmed deploy      # one Federation as a TLS Deployment (~8 min), results in runs-deploy/
 ```
 
 `uv run fedmed <command> --help` lists each command's options; repeat an option for several values, e.g. `fedmed sweep --seed 0 --seed 1`. Each run writes one validated JSON results file to `runs/`. `fedmed sweep` skips runs whose results file already exists, so an interrupted sweep resumes where it stopped. Close other programs first if the energy numbers matter: the CPU meter counts the whole machine.
@@ -142,7 +181,7 @@ uv run flwr run . --stream --run-config 'epsilon=4.0 split="iid"' \
 
 `PYTHONUTF8` stops Flower's CLI from crashing on the Windows console, and the second variable stops Flower from reinstalling dependencies before every run (about 100 s each). `fedmed sweep` sets both itself.
 
-**Code quality:** ruff, basedpyright (its strictest mode, with two rules switched off because matplotlib and PyTorch type many values as `Any`; see `pyproject.toml`) and the fast tests run as git hooks with [prek](https://prek.j178.dev): `uv tool install prek`, then `prek install` once, or `prek run --all-files` any time. CI runs the same hooks; `uv run pytest` runs every test, including the slow one. The tests cover the parts that fail silently rather than loudly: the Hospital split (no image in two Hospitals), noise calibration hitting the target ε, the Privacy accountant never resetting between Rounds, byte counting, the float16 round trip and the results-file format. One end-to-end test runs a real two-Hospital Federation with DP (~30 s) and is marked `slow`; CI runs everything else.
+**Code quality:** ruff, basedpyright (its strictest mode, with two rules switched off because matplotlib and PyTorch type many values as `Any`; see `pyproject.toml`) and the fast tests run as git hooks with [prek](https://prek.j178.dev): `uv tool install prek`, then `prek install` once, or `prek run --all-files` any time. `uv run pytest` runs every test, including the slow ones. The tests cover the parts that fail silently rather than loudly: the Hospital split (no image in two Hospitals), noise calibration hitting the target ε, the Privacy accountant never resetting between Rounds, byte counting, the float16 round trip, the results-file format, and the certificates and Hospital keys. Three end-to-end tests are marked `slow`: a two-Hospital Federation with DP in Simulation (~30 s), the same as a TLS Deployment, and a Deployment that refuses a Hospital with an unregistered key (~45 s each). CI runs the hooks in one job and the two Deployment tests on Linux in a second.
 
 ## Design choices
 
@@ -150,18 +189,22 @@ uv run flwr run . --stream --run-config 'epsilon=4.0 split="iid"' \
 
 There are two kinds of DP in federated learning. **Hospital-level DP** (Flower's built-in DP wrappers) hides whether a whole Hospital took part; it was designed for cross-device federations of thousands of participants or more, where the noise is averaged away. With 4 Hospitals the noise needed is about as large as the signal. It also protects the wrong party: in a medical federation the members know each other, and the person to protect is the patient. This project therefore uses **Patient-level DP**: DP-SGD ([Abadi et al. 2016](#ref-abadi2016)) inside each Hospital, with Poisson sampling, per-image clipping (C = 1.0) and a Rényi DP (RDP) Privacy accountant persisted across Rounds. DP-SGD bounds the influence of each training record, here one image, so the guarantee is per patient when each patient contributes one image. BloodMNIST comes from blood smears and has no patient IDs, so one person can contribute several cell images; by group privacy, a patient with k images is protected at about k·ε. A deployment with patient IDs would sample and clip per patient instead (user-level DP-SGD), which makes the guarantee per patient directly. See the architecture decision record [ADR 0001](docs/adr/0001-patient-level-dp-only.md).
 
-### Threat model: DP, secure aggregation and homomorphic encryption
+### Threat model: TLS, DP, secure aggregation and homomorphic encryption
 
-Keeping images inside the Hospital is necessary but not enough: model updates can leak training data (gradient inversion, [Zhu et al. 2019](#ref-zhu2019)), and a trained model can reveal whether a patient was in its training set (membership inference). The three main defences cover different threats:
+Keeping images inside the Hospital is necessary but not enough: model updates can leak training data (gradient inversion, [Zhu et al. 2019](#ref-zhu2019)), and a trained model can reveal whether a patient was in its training set (membership inference). Each defence covers different threats:
 
-| Threat | Plain FedAvg | Patient-level DP | Secure aggregation | Homomorphic encryption |
-|---|---|---|---|---|
-| Raw images leave the Hospital | protected | protected | protected | protected |
-| Server inspects one Hospital's update (e.g. its case mix) | exposed | per-patient bound only | **hidden** (Server sees only the sum) | **hidden** (Server aggregates ciphertexts) |
-| Anyone with the final model infers a patient's membership | exposed | **bounded by ε** | exposed | exposed |
-| Extra cost | none | accuracy and ~45% energy | extra message rounds | heavy compute and message size |
+| Threat | Plain FedAvg | TLS + Hospital keys | Patient-level DP | Secure aggregation | Homomorphic encryption |
+|---|---|---|---|---|---|
+| Raw images leave the Hospital | protected | protected | protected | protected | protected |
+| Someone on the network reads a Hospital's update | exposed | **hidden** (encrypted in transit) | per-patient bound only | **hidden** (masked) | **hidden** (ciphertexts) |
+| An outsider joins as a Hospital and receives the model | exposed | **refused** (unregistered key) | exposed | exposed | exposed |
+| Server inspects one Hospital's update (e.g. its case mix) | exposed | exposed (TLS ends at the Server) | per-patient bound only | **hidden** (Server sees only the sum) | **hidden** (Server aggregates ciphertexts) |
+| Anyone with the final model infers a patient's membership | exposed | exposed | **bounded by ε** | exposed | exposed |
+| Extra cost | none | certificates and key registration | accuracy and ~45% energy | extra message rounds | heavy compute and message size |
 
-DP and secure aggregation are complementary, and a production system would use both. Secure aggregation is **documented here, not implemented**. As of Flower 1.45, SecAgg+ ([Bell et al. 2020](#ref-bell2020), building on [Bonawitz et al. 2017](#ref-bonawitz2017)) works only with Flower's legacy API, while this project uses the current Message API, which it needs for clean per-Hospital state. Flower's implementation also has open issues worth knowing: masks from a non-cryptographic random generator ([#7522](https://github.com/flwrlabs/flower/issues/7522)) and unmasking bugs ([#8576](https://github.com/flwrlabs/flower/issues/8576), [#8596](https://github.com/flwrlabs/flower/issues/8596)). And by design, as Flower's documentation now states ([#8601](https://github.com/flwrlabs/flower/issues/8601)), each Hospital's dataset size and metrics stay visible to the Server, so the Server still learns each Hospital's size. See [ADR 0002](docs/adr/0002-no-secure-aggregation.md).
+TLS and Hospital keys are the baseline any real federation needs, and the *Deployment* section above runs them. They protect the connection, not the content: the Server still sees every update. DP and secure aggregation are complementary to them and to each other, and a production system would use all three.
+
+Secure aggregation is **documented here, not implemented**. As of Flower 1.45, SecAgg+ ([Bell et al. 2020](#ref-bell2020), building on [Bonawitz et al. 2017](#ref-bonawitz2017)) works only with Flower's legacy API, while this project uses the current Message API, which it needs for clean per-Hospital state. Flower's implementation also has open issues worth knowing: masks from a non-cryptographic random generator ([#7522](https://github.com/flwrlabs/flower/issues/7522)) and unmasking bugs ([#8576](https://github.com/flwrlabs/flower/issues/8576), [#8596](https://github.com/flwrlabs/flower/issues/8596)). And by design, as Flower's documentation now states ([#8601](https://github.com/flwrlabs/flower/issues/8601)), each Hospital's dataset size and metrics stay visible to the Server, so the Server still learns each Hospital's size. See [ADR 0002](docs/adr/0002-no-secure-aggregation.md).
 
 ### FedProx for Non-IID data
 
@@ -173,12 +216,12 @@ FedAvg's known weakness is Non-IID data: each Hospital's local steps pull the sh
 
 ### Why Flower
 
-Flower's simulation engine runs a whole Federation on one machine with the same `ServerApp`/`ClientApp` code that would run on real Hospitals, it ships FedAvg and FedProx, and it is widely used in FL research. Its simulation runs on Ray, whose Windows support Flower describes as experimental; it worked natively here.
+Flower's simulation engine runs a whole Federation on one machine, and its deployment engine runs the same `ServerApp`/`ClientApp` code as separate processes with TLS and authenticated Hospitals (see *Deployment*). It ships FedAvg and FedProx, and it is widely used in FL research. Its simulation runs on Ray, whose Windows support Flower describes as experimental; it worked natively here.
 
 ## Limitations
 
-- **Simulation, not deployment.** All Hospitals and the Server run on one machine. There is no TLS (transport encryption), no network latency and no Hospital dropping out mid-Round.
-- **Payload bytes, not wire bytes.** Communication volume counts the message payload (weights plus metrics) that Flower reports; the framing of gRPC (Flower's messaging protocol) and TLS would add a few percent. Evaluation messages that exist only to measure this experiment are excluded.
+- **One machine.** Every experiment runs as a Simulation. The Deployment runs the Server and Hospitals as separate processes over TLS (transport encryption), but on one machine: there is no network latency and no Hospital dropping out mid-Round, and the certificates are valid for `localhost` only.
+- **Payload bytes, not wire bytes.** Communication volume counts the message payload (weights plus metrics) that Flower reports; HTTP and TLS framing would add a few percent. Evaluation messages that exist only to measure this experiment are excluded.
 - **Energy is machine-level and per run.** The CPU meter measures the whole package, including other programs, and cannot be split between Hospitals running in parallel. RAM energy is CodeCarbon's estimate (a fixed 20 W), 29–42% of each total.
 - **Fixed hyperparameters across ε.** Learning rate, batch size and clipping norm are the same at every ε to avoid tuning on private data, which DP's ε would not account for. Tuned per ε, the DP curve would likely sit higher. FedProx's μ was picked on Global accuracy, i.e. on the test set, a mild selection.
 - **ε = 1 had not converged.** Under DP at ε = 1, Global accuracy was still rising at Round 20 (0.602, 0.612, 0.653 at Rounds 10, 15, 20). The number of Rounds is fixed in advance because the noise is calibrated to it.
@@ -192,7 +235,7 @@ Flower's simulation engine runs a whole Federation on one machine with the same 
 - **Pretrained features, private fine-tuning.** Freeze a feature extractor pretrained on public images and train only the final layers with DP-SGD. [Tramèr & Boneh (2021)](#ref-tramer2021) show this beats training from scratch by a wide margin at low ε, and in a federation it also shrinks every message to the size of the trained layers.
 - **Fairness to the minority Hospital.** Try aggregation that protects rare classes, per-Hospital personalisation (a shared backbone with local heads), or a small shared public reference set, and measure Hospital C and monocyte recall directly.
 - **Secure aggregation.** Measure SecAgg+ overhead on Flower's legacy API, or adopt it in the Message API once Flower ports it.
-- **Real deployment.** Run the same `ServerApp`/`ClientApp` across separate machines with Flower's deployment engine and TLS, and measure wire bytes and per-Hospital energy.
+- **Across machines.** Run the Deployment with the Hospitals on separate machines (a certificate for the Server's real address, Hospital keys generated on each Hospital and only the public half sent to the Server), and measure wire bytes and per-Hospital energy.
 
 ## Project layout
 
@@ -203,7 +246,8 @@ src/fedmed/
   training.py       one epoch of (DP-)SGD, FedProx term, evaluation incl. per-class recall
   privacy.py        noise calibration, DP-SGD wrapping, Privacy accountant persistence
   federation/       Flower ServerApp and ClientApp, validated run settings, Communication volume
-                    metering and float16 updates, the `flwr run` launcher
+                    metering and float16 updates, the `flwr run` launcher, the TLS Deployment
+                    (deploy.py) and its certificates and Hospital keys (certs.py)
   baselines.py      Centralized and Local-only baselines
   energy.py         CodeCarbon measurement and CO2 per country
   results.py        the validated results-file format (Pydantic) and run selection
@@ -211,7 +255,7 @@ src/fedmed/
   plots.py          figures
   tables.py         the README's markdown tables
   logs.py           logging setup (CLI to stderr; the Server through Flower's log stream)
-  cli.py            fedmed baselines | sweep | plots
+  cli.py            fedmed baselines | sweep | plots | certs | deploy
 docs/adr/           architecture decision records
 docs/figures/       generated figures and tables
 docs/diagrams/      architecture and Round diagrams (HTML source + PNG)

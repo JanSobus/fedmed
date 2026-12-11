@@ -16,3 +16,16 @@ jobs:
         run: uv sync --locked
       - name: Git hooks (file hygiene, ruff, basedpyright, fast tests; see prek.toml)
         run: uvx prek@0.6.1 run --all-files --show-diff-on-failure
+
+  deployment:
+    name: TLS deployment
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: SuperLink and SuperNodes over TLS, authenticated Hospitals, synthetic data
+        run: uv run pytest -m deployment -v

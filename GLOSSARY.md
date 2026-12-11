@@ -46,6 +46,20 @@ _Avoid_: Test accuracy (alone), overall accuracy
 A model's accuracy on one **Hospital**'s own held-out images.
 _Avoid_: Local accuracy, client accuracy
 
+### How a Federation runs
+
+**Simulation**:
+A run of the **Federation** with the **Server** and every **Hospital** inside one program, with no network between them. Every experiment result comes from a Simulation.
+_Avoid_: Emulation, local run
+
+**Deployment**:
+A run of the **Federation** with the **Server** and each **Hospital** as separate programs that talk over an encrypted connection, as they would across a network.
+_Avoid_: Production, real run, distributed run
+
+**Hospital key**:
+The credential a **Hospital** signs in to the **Server** with. The **Server** admits only **Hospitals** whose key it has registered.
+_Avoid_: Client key, node key, certificate
+
 ### Costs
 
 **Communication volume**:
